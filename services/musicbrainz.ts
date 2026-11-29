@@ -4,6 +4,7 @@
 // a Band, writes it to MongoDB, and from that point on it is one of our bands —
 // editable and deletable like any other. The frontend never calls MusicBrainz.
 
+import { cp } from "fs";
 import type { Album, Band, CreateAppOptions, Member } from "../types/index.ts";
 
 const MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2";
@@ -71,6 +72,9 @@ export interface MusicBrainzArtist {
 
 // --- Mapping rules ----------------------------------------------------------
 
+const caseInsensitiveFlag  = "i";
+const separation = "|";
+
 /** A tag is a genre for this encyclopedia only if it reads as punk-adjacent.
  *  MusicBrainz tags are free text: "rock", "seen live", "90s" all show up.
  *  The second half of the list is the subgenres whose name says neither "punk"
@@ -82,7 +86,7 @@ const PUNK_TAG = new RegExp([
   "metalcore", "deathcore", "mathcore", "crossover", "beatdown", "youth crew",
   "straight edge", "deathrock", "psychobilly", "riot grrrl", "queercore",
   "taqwacore", "ska",
-].join("|"), "i");
+].join(separation), caseInsensitiveFlag );
 
 /** MusicBrainz release vocabulary translated into the one the frontend filters on. */
 const RELEASE_TYPES: Record<string, string> = {

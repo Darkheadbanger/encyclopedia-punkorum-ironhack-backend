@@ -14,14 +14,16 @@ const MAX_TEXT = 500;
 const MAX_LIST = 100;
 const MAX_DESCRIPTION = 20000;
 
-// A plausible year: 4 digits, between 1900 and next year.
+const nextYear = new Date().getFullYear() + 1;
+const beforePunkWasBorn = 1950;
+// A plausible year: 4 digits, between 1950 and next year.
 const validYear = {
   validator: (value: string | null | undefined) => {
     if (value == null || value === "") return true; // the field is optional
-    if (!/^\d{4}$/.test(value)) return false;
-    return Number(value) >= 1900 && Number(value) <= new Date().getFullYear() + 1;
+    if (!/^\d{4}$/.test(value)) return false; // ! 1997 or 2005
+    return Number(value) >= beforePunkWasBorn && Number(value) <= nextYear;
   },
-  message: (props: { value: unknown }) => `"${props.value}" is not a plausible year (1900-${new Date().getFullYear() + 1}).`,
+  message: (props: { value: unknown }) => `"${props.value}" is not a plausible year (1950-${new Date().getFullYear() + 1}).`,
 };
 
 const shortList = {
