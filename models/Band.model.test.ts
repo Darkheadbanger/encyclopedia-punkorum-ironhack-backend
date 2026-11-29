@@ -48,6 +48,7 @@ describe("Band schema — required fields", () => {
 describe("Band schema — years", () => {
   it.each([
     ["1066", "too early"],
+    ["1949", "before punk"],
     [String(nextYear + 1), "in the future"],
     ["77", "only two digits"],
     ["1977-10", "not just a year"],
@@ -56,7 +57,7 @@ describe("Band schema — years", () => {
       .toMatch(/is not a plausible year/);
   });
 
-  it.each(["1900", "1977", String(nextYear)])("accepts %s", async (formed) => {
+  it.each(["1950", "1977", String(nextYear)])("accepts %s", async (formed) => {
     expect((await errorsOf({ name: "Crass", formed })).formed).toBeUndefined();
   });
 

@@ -6,6 +6,7 @@
 
 import { cp } from "fs";
 import type { Album, Band, CreateAppOptions, Member } from "../types/index.ts";
+import { httpError } from "../types/httpError.ts";
 
 const MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2";
 
@@ -15,8 +16,8 @@ const USER_AGENT = process.env.MB_USER_AGENT
   || "EncyclopediaPunkorum/1.0 (student project)";
 
 // MusicBrainz allows about one request per second and answers 503 beyond that.
-const RATE_LIMITED = 503;
-const NOT_FOUND = 404;
+const RATE_LIMITED = httpError.ServiceUnavailable;
+const NOT_FOUND = httpError.NotFound;
 const DEFAULT_RETRY_DELAY_MS = 1000;
 
 /** The tag query used to fill the encyclopedia in bulk. */
@@ -102,7 +103,7 @@ const RELEASE_TYPES: Record<string, string> = {
 };
 
 const MEMBER_RELATION = "member of band";
-const MIN_YEAR = 1900;
+const MIN_YEAR = 1950; // same limit as the Band schema (models/Band.model.ts)
 const MAX_GENRES = 20;
 
 /** How far down the tag list a punk tag may sit and still count. */
@@ -274,14 +275,14 @@ export const createMusicBrainzClient = ({
       }
     } catch (error) {
       console.error("MusicBrainz is unreachable:", error);
-      throw new MusicBrainzError("MusicBrainz could not be reached.", 502);
+      throw new MusicBrainzError("MusicBrainz could not be reached.", httpError.BadGateway);
     }
 
     if (response.status === NOT_FOUND) {
-      throw new MusicBrainzError("MusicBrainz does not know this band.", 404);
+      throw new MusicBrainzError("MusicBrainz does not know this band.", httpError.NotFound);
     }
     if (!response.ok) {
-      throw new MusicBrainzError("MusicBrainz refused the request.", 502);
+      throw new MusicBrainzError("MusicBrainz refused the request.", httpError.BadGateway);
     }
 
     return response.json();

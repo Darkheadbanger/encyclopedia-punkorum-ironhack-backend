@@ -13,6 +13,7 @@ import reviewRoutes from "./routes/review.routes.ts";
 import authRoutes from "./routes/auth.routes.ts";
 import { createMusicBrainzClient, MusicBrainzError } from "./services/musicbrainz.ts";
 import type { BodyParserErrorType, CreateAppOptions } from "./types/index.ts";
+import { httpError } from "./types/httpError.ts";
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
@@ -57,7 +58,7 @@ export function createApp({ fetchImpl, retryDelayMs }: CreateAppOptions = {}) {
   // when things go wrong.
 
   app.use((req, res) => {
-    res.status(404).json({ error: "Unknown endpoint." });
+    res.status(httpError.NotFound).json({ error: "Unknown endpoint." });
   });
 
   app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
@@ -71,14 +72,14 @@ export function createApp({ fetchImpl, retryDelayMs }: CreateAppOptions = {}) {
     // this atomically, which is why no code checks for it beforehand: between a
     // check and the insert, someone else could take the address.
     if ((error as { code?: number }).code === 11000) {
-      return res.status(400).json({ error: "This email is already in use." });
+      return res.status(httpError.BadRequest).json({ error: "This email is already in use." });
     }
 
     // A document rejected by the Mongoose schema: that is a client error.
     // Return the first validation message, readable as is by the form.
     if (error instanceof mongoose.Error.ValidationError) {
       const first = Object.values(error.errors)[0];
-      return res.status(400).json({ error: first.message });
+      return res.status(httpError.BadRequest).json({ error: first.message });
     }
 
     // A rejected cast. Two very different cases:
@@ -87,22 +88,22 @@ export function createApp({ fetchImpl, retryDelayMs }: CreateAppOptions = {}) {
     //  - on another field: the client sent { name: 42 }. That is a 400.
     if (error instanceof mongoose.Error.CastError) {
       if (error.path === "_id") {
-        return res.status(404).json({ error: "Band not found." });
+        return res.status(httpError.NotFound).json({ error: "Band not found." });
       }
-      return res.status(400).json({ error: `"${error.path}" has the wrong type.` });
+      return res.status(httpError.BadRequest).json({ error: `"${error.path}" has the wrong type.` });
     }
 
     // A body express.json() could not read: the client's fault, not the server's.
     const { type } = error as { type?: BodyParserErrorType };
     if (type === "entity.parse.failed") {
-      return res.status(400).json({ error: "The request body is not valid JSON." });
+      return res.status(httpError.BadRequest).json({ error: "The request body is not valid JSON." });
     }
     if (type === "entity.too.large") {
-      return res.status(413).json({ error: "The request body is too large." });
+      return res.status(httpError.PayloadTooLarge).json({ error: "The request body is too large." });
     }
 
     console.error(error);
-    res.status(500).json({ error: "Something went wrong on the server." });
+    res.status(httpError.InternalServerError).json({ error: "Something went wrong on the server." });
   });
 
   return app;

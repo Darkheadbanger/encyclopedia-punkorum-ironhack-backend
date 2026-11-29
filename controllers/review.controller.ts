@@ -12,6 +12,8 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Band from "../models/Band.model.ts";
 import Review from "../models/Review.model.ts";
+import { httpError } from "../types/httpError.ts";
+import { httpSuccess } from "../types/httpSuccess.ts";
 
 // Only the username of the author is ever sent: the model hides the password hash,
 // but there is no reason to publish an email address either.
@@ -38,19 +40,19 @@ const findReview = async (id: string | string[]) =>
   mongoose.isValidObjectId(String(id)) ? Review.findById(String(id)) : null;
 
 const notFound = (res: Response) => {
-  res.status(404).json({ error: "Review not found." });
+  res.status(httpError.NotFound).json({ error: "Review not found." });
 };
 
 // 403, not 401: the request IS authenticated, it is simply not allowed.
 const refuse = (res: Response) => {
-  res.status(403).json({ error: "This review belongs to someone else." });
+  res.status(httpError.Forbidden).json({ error: "This review belongs to someone else." });
 };
 
 export const getAllReviews = async (req: Request, res: Response) => {
   // ?band=<id> narrows the list to one band; without it, the latest of all.
   const band = req.query.band === undefined ? undefined : String(req.query.band);
   if (band !== undefined && !mongoose.isValidObjectId(band)) {
-    res.status(400).json({ error: `"band" has the wrong type.` });
+    res.status(httpError.BadRequest).json({ error: `"band" has the wrong type.` });
     return;
   }
 
@@ -80,7 +82,7 @@ export const createReview = async (req: Request, res: Response) => {
   const { band: claimed, ...data } = fromClient(req.body);
   const band = String(claimed ?? "");
   if (!mongoose.isValidObjectId(band) || !(await Band.exists({ _id: band }))) {
-    res.status(400).json({ error: "This review is not about a band we hold." });
+    res.status(httpError.BadRequest).json({ error: "This review is not about a band we hold." });
     return;
   }
 
@@ -89,7 +91,7 @@ export const createReview = async (req: Request, res: Response) => {
     band,
     author: req.payload!.id, // isAuthenticated guarantees the payload
   });
-  res.status(201).json(await review.populate("author", AUTHOR_FIELDS));
+  res.status(httpSuccess.Created).json(await review.populate("author", AUTHOR_FIELDS));
 };
 
 export const modifyReview = async (req: Request, res: Response) => {
@@ -124,5 +126,5 @@ export const deleteReview = async (req: Request, res: Response) => {
   }
 
   await review.deleteOne();
-  res.status(204).end();
+  res.status(httpSuccess.NoContent).end();
 };

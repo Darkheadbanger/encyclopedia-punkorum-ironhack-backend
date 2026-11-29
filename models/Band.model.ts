@@ -23,7 +23,7 @@ const validYear = {
     if (!/^\d{4}$/.test(value)) return false; // ! 1997 or 2005
     return Number(value) >= beforePunkWasBorn && Number(value) <= nextYear;
   },
-  message: (props: { value: unknown }) => `"${props.value}" is not a plausible year (1950-${new Date().getFullYear() + 1}).`,
+  message: (props: { value: unknown }) => `"${props.value}" is not a plausible year (${beforePunkWasBorn}-${nextYear}).`,
 };
 
 const shortList = {

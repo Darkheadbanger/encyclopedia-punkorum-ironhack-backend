@@ -6,6 +6,8 @@
 import type { Request, Response } from "express";
 import Band from "../models/Band.model.ts";
 import Review from "../models/Review.model.ts";
+import { httpError } from "../types/httpError.ts";
+import { httpSuccess } from "../types/httpSuccess.ts";
 
 export const getAllBands = async (req: Request, res: Response) => {
   // _id breaks ties between bands created in the same millisecond.
@@ -15,7 +17,7 @@ export const getAllBands = async (req: Request, res: Response) => {
 export const getOneBand = async (req: Request, res: Response) => {
   const band = await Band.findById(req.params.id);
   if (!band) {
-    res.status(404).json({ error: "Band not found." });
+    res.status(httpError.NotFound).json({ error: "Band not found." });
     return;
   }
   res.json(band);
@@ -36,7 +38,7 @@ const fromClient = (body: unknown) => {
 };
 
 export const createBand = async (req: Request, res: Response) => {
-  res.status(201).json(await Band.create(fromClient(req.body)));
+  res.status(httpSuccess.Created).json(await Band.create(fromClient(req.body)));
 };
 
 export const modifyBand = async (req: Request, res: Response) => {
@@ -46,7 +48,7 @@ export const modifyBand = async (req: Request, res: Response) => {
     runValidators: true, // Mongoose only validates on create otherwise
   });
   if (!band) {
-    res.status(404).json({ error: "Band not found." });
+    res.status(httpError.NotFound).json({ error: "Band not found." });
     return;
   }
   res.json(band);
@@ -55,7 +57,7 @@ export const modifyBand = async (req: Request, res: Response) => {
 export const deleteBand = async (req: Request, res: Response) => {
   const band = await Band.findByIdAndDelete(req.params.id);
   if (!band) {
-    res.status(404).json({ error: "Band not found." });
+    res.status(httpError.NotFound).json({ error: "Band not found." });
     return;
   }
 
@@ -66,5 +68,5 @@ export const deleteBand = async (req: Request, res: Response) => {
   // reviews must stay exactly where they are.
   await Review.deleteMany({ band: band._id });
 
-  res.status(204).end();
+  res.status(httpSuccess.NoContent).end();
 };

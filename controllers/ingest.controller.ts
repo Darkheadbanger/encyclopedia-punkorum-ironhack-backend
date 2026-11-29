@@ -11,6 +11,8 @@ import type { Request, Response } from "express";
 import Band from "../models/Band.model.ts";
 import { comparableName, toBandFields } from "../services/musicbrainz.ts";
 import type { MusicBrainzClient } from "../services/musicbrainz.ts";
+import { httpError } from "../types/httpError.ts";
+import { httpSuccess } from "../types/httpSuccess.ts";
 
 const SEARCH_LIMIT = 25;
 const DUPLICATE_KEY = 11000;
@@ -36,7 +38,7 @@ export const createIngestController = (musicBrainz: MusicBrainzClient) => ({
   searchUpstream: async (req: Request, res: Response) => {
     const query = String(req.query.q ?? "").trim();
     if (!query) {
-      res.status(400).json({ error: "A search term is required." });
+      res.status(httpError.BadRequest).json({ error: "A search term is required." });
       return;
     }
 
@@ -76,14 +78,14 @@ export const createIngestController = (musicBrainz: MusicBrainzClient) => ({
   importBand: async (req: Request, res: Response) => {
     const musicBrainzId = String((req.body ?? {}).musicBrainzId ?? "").trim();
     if (!musicBrainzId) {
-      res.status(400).json({ error: "A MusicBrainz id is required." });
+      res.status(httpError.BadRequest).json({ error: "A MusicBrainz id is required." });
       return;
     }
 
     // Checked here for a clear 409, and enforced by the unique index underneath:
     // between this check and the insert, someone else could import the same band.
     if (await Band.exists({ musicBrainzId })) {
-      res.status(409).json({ error: "This band is already in the encyclopedia." });
+      res.status(httpError.Conflict).json({ error: "This band is already in the encyclopedia." });
       return;
     }
 
@@ -93,7 +95,7 @@ export const createIngestController = (musicBrainz: MusicBrainzClient) => ({
     // The name is only known once MusicBrainz has answered, so this check comes
     // after the call — and it is the one that stops a second Crass.
     if ((await existingNames()).has(comparableName(fields.name))) {
-      res.status(409).json({ error: "This band is already in the encyclopedia." });
+      res.status(httpError.Conflict).json({ error: "This band is already in the encyclopedia." });
       return;
     }
 
@@ -103,10 +105,10 @@ export const createIngestController = (musicBrainz: MusicBrainzClient) => ({
     fields.image = await musicBrainz.resolveArtwork(fields.image);
 
     try {
-      res.status(201).json(await Band.create(fields));
+      res.status(httpSuccess.Created).json(await Band.create(fields));
     } catch (error) {
       if ((error as { code?: number }).code === DUPLICATE_KEY) {
-        res.status(409).json({ error: "This band is already in the encyclopedia." });
+        res.status(httpError.Conflict).json({ error: "This band is already in the encyclopedia." });
         return;
       }
       throw error;

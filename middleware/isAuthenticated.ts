@@ -7,13 +7,14 @@ import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { TOKEN_ALGORITHM, tokenSecret } from "../config/jwt.ts";
 import type { TokenPayload } from "../types/index.ts";
+import { httpError } from "../types/httpError.ts";
 
 const BEARER = "Bearer ";
 
 export const isAuthenticated = (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header?.startsWith(BEARER)) {
-    res.status(401).json({ error: "Token missing or invalid." });
+    res.status(httpError.Unauthorized).json({ error: "Token missing or invalid." });
     return;
   }
 
@@ -25,6 +26,6 @@ export const isAuthenticated = (req: Request, res: Response, next: NextFunction)
     next();
   } catch {
     // Malformed, tampered with, expired, or signed by someone else.
-    res.status(401).json({ error: "Token missing or invalid." });
+    res.status(httpError.Unauthorized).json({ error: "Token missing or invalid." });
   }
 };

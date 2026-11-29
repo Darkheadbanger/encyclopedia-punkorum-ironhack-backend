@@ -4,3 +4,5 @@ export type * from "./band.ts";
 export type * from "./user.ts";
 export type * from "./review.ts";
 export type * from "./api.ts";
+export type * from "./httpError.ts";
+export type * from "./httpSuccess.ts";

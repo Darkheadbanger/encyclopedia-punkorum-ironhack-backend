@@ -7,6 +7,8 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.model.ts";
 import { TOKEN_ALGORITHM, TOKEN_EXPIRES_IN, tokenSecret } from "../config/jwt.ts";
 import type { TokenPayload } from "../types/index.ts";
+import { httpError } from "../types/httpError.ts";
+import { httpSuccess } from "../types/httpSuccess.ts";
 
 // Same answer whether the email is unknown or the password wrong: anything else
 // would let a stranger discover which accounts exist.
@@ -16,20 +18,20 @@ export const signup = async (req: Request, res: Response) => {
   const { email, password, username } = req.body ?? {};
   // Only these three fields: a client must not be able to set anything else.
   const user = await User.create({ email, password, username });
-  res.status(201).json(user); // toJSON strips the password hash
+  res.status(httpSuccess.Created).json(user); // toJSON strips the password hash
 };
 
 export const login = async (req: Request, res: Response) => {
   const { email, password } = req.body ?? {};
 
   if (typeof email !== "string" || typeof password !== "string") {
-    res.status(401).json(REJECTED);
+    res.status(httpError.Unauthorized).json(REJECTED);
     return;
   }
 
   const user = await User.findOne({ email: email.toLowerCase() });
   if (!user || !(await bcrypt.compare(password, user.password))) {
-    res.status(401).json(REJECTED);
+    res.status(httpError.Unauthorized).json(REJECTED);
     return;
   }
 
@@ -57,7 +59,7 @@ export const login = async (req: Request, res: Response) => {
 export const verify = async (req: Request, res: Response) => {
   const user = await User.findById(req.payload!.id);
   if (!user) {
-    res.status(401).json({ error: "Token missing or invalid." });
+    res.status(httpError.Unauthorized).json({ error: "Token missing or invalid." });
     return;
   }
 
