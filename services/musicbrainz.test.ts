@@ -16,11 +16,11 @@ import {
   toBandFields,
   toPeriod,
 } from "./musicbrainz.ts";
-import type { MusicBrainzArtist } from "./musicbrainz.ts";
+import type { MusicBrainzArtistInterface } from "./musicbrainz.ts";
 
 const CRO_MAGS_ID = "7a2e6b55-f149-4e74-be6a-30a1b1a3e5ae";
 
-const artist = (overrides: Partial<MusicBrainzArtist> = {}): MusicBrainzArtist => ({
+const artist = (overrides: Partial<MusicBrainzArtistInterface> = {}): MusicBrainzArtistInterface => ({
   id: CRO_MAGS_ID,
   name: "Cro-Mags",
   country: "US",

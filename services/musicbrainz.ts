@@ -1,17 +1,14 @@
-// MusicBrainz, and the only place in this codebase that speaks its vocabulary.
-//
-// Nothing is ever served to a browser from here: the ingestion turns an artist into
-// a Band, writes it to MongoDB, and from that point on it is one of our bands —
-// editable and deletable like any other. The frontend never calls MusicBrainz.
+// The MusicBrainz client, used only by the one-time scripts (npm run importMusicBrainzBandsToMongoDB,
+// npm run backfill-art). It turns an artist into a Band saved in MongoDB.
+// The website never calls MusicBrainz.
 
 import { cp } from "fs";
-import type { Album, Band, CreateAppOptions, Member } from "../types/index.ts";
+import type { AlbumInterface, BandInterface, CreateAppOptionsInterface, MemberInterface } from "../types/index.ts";
 import { httpError } from "../types/httpError.ts";
 
 const MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2";
 
-// MusicBrainz asks every application to identify itself. NO personal data in the
-// code: MB_USER_AGENT is set in the .env.
+// MusicBrainz asks every application to identify itself (set in .env).
 const USER_AGENT = process.env.MB_USER_AGENT
   || "EncyclopediaPunkorum/1.0 (student project)";
 
@@ -26,11 +23,8 @@ const PUNK_QUERY = 'tag:"punk" AND type:group';
 /** What a lookup must include: the discography, the line-up and the tags. */
 const LOOKUP_INCLUDES = "release-groups+artist-rels+tags";
 
-/** Raised when MusicBrainz answers something we cannot use. The routes turn it
- *  into a 404 or a 502 — never a 500, because the fault is not ours. */
+/** Raised when MusicBrainz answers something we cannot use. */
 export class MusicBrainzError extends Error {
-  // Declared, not a constructor parameter property: Node strips types without
-  // compiling, so `constructor(readonly status)` is not allowed here.
   status: number;
 
   constructor(message: string, status: number) {
@@ -42,10 +36,9 @@ export class MusicBrainzError extends Error {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// --- What MusicBrainz sends -------------------------------------------------
-// Only the fields we actually read. MusicBrainz sends a great deal more.
+// What MusicBrainz sends: only the fields we read.
 
-export interface MusicBrainzArtist {
+export interface MusicBrainzArtistInterface {
   id: string;
   name: string;
   country?: string;
@@ -71,16 +64,11 @@ export interface MusicBrainzArtist {
   }[];
 }
 
-// --- Mapping rules ----------------------------------------------------------
 
 const caseInsensitiveFlag  = "i";
 const separation = "|";
 
-/** A tag is a genre for this encyclopedia only if it reads as punk-adjacent.
- *  MusicBrainz tags are free text: "rock", "seen live", "90s" all show up.
- *  The second half of the list is the subgenres whose name says neither "punk"
- *  nor "hardcore" — crossover thrash, youth crew, deathrock — and which would
- *  otherwise be thrown away. It follows src/data/genres.ts on the frontend. */
+/** Keeps only the tags that are punk genres (tags are free text: "seen live", "90s"...). */
 const PUNK_TAG = new RegExp([
   "punk", "hardcore", "crust", "d-beat", "emo", "screamo", "anarcho", "oi!",
   "grindcore", "powerviolence", "thrashcore", "fastcore", "mincecore", "cybergrind",
@@ -89,7 +77,7 @@ const PUNK_TAG = new RegExp([
   "taqwacore", "ska",
 ].join(separation), caseInsensitiveFlag );
 
-/** MusicBrainz release vocabulary translated into the one the frontend filters on. */
+/** MusicBrainz release types translated into ours. */
 const RELEASE_TYPES: Record<string, string> = {
   Album: "Full-length",
   EP: "EP",
@@ -109,12 +97,7 @@ const MAX_GENRES = 20;
 /** How far down the tag list a punk tag may sit and still count. */
 const MAIN_TAGS = 3;
 
-/** Punk-adjacent, but not punk. These read as punk to PUNK_TAG — "post-punk"
- *  contains "punk" — and they are exactly what drags U2, The Smiths and New Order
- *  into a tag search. They stay valid genre LABELS on a band that qualifies
- *  otherwise; they just cannot be what qualifies it. */
-//  Anchored on the whole tag, so the punk fusions — "ska punk", "folk punk",
-//  "art punk" — are unaffected.
+/** Contains "punk" but is not punk (post-punk brings U2 and The Smiths). */
 const ADJACENT_TAGS = new RegExp(`^(${[
   "post-punk", "post-punk revival", "new wave", "no wave",
   "gothic rock", "goth rock", "pub rock", "dance-punk",
@@ -122,13 +105,10 @@ const ADJACENT_TAGS = new RegExp(`^(${[
   "ska", "2 tone",   // Madness: 2 Tone ska came out of the punk scene, but is not punk
 ].join("|")})$`, "i");
 
-/** A band name reduced to what two sources can be compared on.
- *
- *  db.json says "The Misfits", MusicBrainz says "Misfits". Comparing the raw
- *  strings imported the same band twice. */
+/** Simplifies a name so "The Misfits" and "Misfits" are seen as the same band. */
 export const comparableName = (name: string) =>
   name
-    // "Porão" becomes "Porao" + a combining tilde, which is then dropped
+    // removes accents
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     // MusicBrainz writes "Cap’n Jazz" and "blink‐182" with typographic punctuation
@@ -138,19 +118,8 @@ export const comparableName = (name: string) =>
     .toLowerCase()
     .replace(/^(the|los|les|die|el)\s+/, "");
 
-/** Is this really a punk band?
- *
- *  Searching MusicBrainz for tag:"punk" returns U2, Depeche Mode and The Cure: one
- *  person tagging a band is enough to match. Two conditions, both from the site's
- *  own Rules page — "the music must BE punk or hardcore, not be LABELLED punk":
- *
- *  1. a punk tag must be one of the band's MAIN tags, among the three most voted;
- *  2. that tag must be punk itself, not merely punk-adjacent.
- *
- *  A band with no tags is not punk, it is undocumented. And a purely post-punk
- *  band is not rejected from the encyclopedia — only from the automatic
- *  ingestion. Joy Division is in db.json because a human put it there. */
-export const looksPunk = (artist: MusicBrainzArtist) => {
+/** Is this really a punk band? A punk tag must be among its 3 most voted tags. */
+export const looksPunk = (artist: MusicBrainzArtistInterface) => {
   const main = [...(artist.tags ?? [])]
     .sort((one, other) => (other.count ?? 0) - (one.count ?? 0))
     .slice(0, MAIN_TAGS);
@@ -158,9 +127,7 @@ export const looksPunk = (artist: MusicBrainzArtist) => {
   return main.some((tag) => PUNK_TAG.test(tag.name) && !ADJACENT_TAGS.test(tag.name.trim()));
 };
 
-/** MusicBrainz dates are "1981", "1981-05" or "1981-05-12"; the schema accepts a
- *  four-digit year and nothing else. Anything implausible is dropped rather than
- *  passed on, because one bad date would fail the whole ingestion. */
+/** Keeps only the year ("1981-05-12" -> "1981"); an impossible year becomes "". */
 const toYear = (date?: string | null) => {
   const year = date?.slice(0, 4) ?? "";
   if (!/^\d{4}$/.test(year)) return "";
@@ -169,27 +136,23 @@ const toYear = (date?: string | null) => {
   return year;
 };
 
-/** A member's years, as the band page prints them.
- *
- *  "1977-1984" when both are known, "1977-" while they are still in the band,
- *  and the year alone when only the end survived — joining blindly produced
- *  "-1990", which the page showed as "(-1990)". */
+/** A member's years: "1977-1984", or "1977-" if still in the band. */
 export const toPeriod = (begin: string, end: string) => {
   if (begin) return `${begin}-${end}`;
   return end;
 };
 
-const toGenres = (tags: MusicBrainzArtist["tags"]) => {
+const toGenres = (tags: MusicBrainzArtistInterface["tags"]) => {
   const punk = (tags ?? [])
     .filter((tag) => PUNK_TAG.test(tag.name))
-    // Most agreed-upon tag first: the count is how many people voted for it.
+    // most voted first
     .sort((one, other) => (other.count ?? 0) - (one.count ?? 0))
     .map((tag) => tag.name.toLowerCase().trim());
 
   return [...new Set(punk)].slice(0, MAX_GENRES);
 };
 
-const toAlbums = (releases: MusicBrainzArtist["release-groups"]): Album[] =>
+const toAlbums = (releases: MusicBrainzArtistInterface["release-groups"]): AlbumInterface[] =>
   (releases ?? []).map((release) => {
     // A secondary type ("Live", "Demo") is more precise than the primary one.
     const raw = release["secondary-types"]?.[0] ?? release["primary-type"];
@@ -200,21 +163,12 @@ const toAlbums = (releases: MusicBrainzArtist["release-groups"]): Album[] =>
     };
   });
 
-/** The sleeve the Cover Art Archive serves for a release group, 500px wide.
- *  Built, not requested: the archive answers 404 when it holds nothing, and the
- *  page falls back to its placeholder. Checking here would cost one HTTP call per
- *  band for a picture that may never be looked at. */
+/** The address of an album sleeve on the Cover Art Archive (500px). */
 const coverArtUrl = (releaseGroupId: string) =>
   `https://coverartarchive.org/release-group/${releaseGroupId}/front-500`;
 
-/** Every sleeve this band could be pictured by, best first: studio albums from
- *  the oldest, then everything else. A compilation sleeve is a poor portrait, but
- *  it beats no picture.
- *
- *  A list rather than one URL because the archive answers 500 or 404 for releases
- *  it holds no art for — four of the 81 bands pointed at exactly that. The caller
- *  walks the list until one answers. */
-export const coverArtCandidates = (releases: MusicBrainzArtist["release-groups"]) => {
+/** All possible sleeves for the band picture, oldest studio album first. */
+export const coverArtCandidates = (releases: MusicBrainzArtistInterface["release-groups"]) => {
   if (!releases?.length) return [];
 
   const byDate = [...releases].sort((one, other) =>
@@ -228,40 +182,30 @@ export const coverArtCandidates = (releases: MusicBrainzArtist["release-groups"]
 };
 
 /** The quick path used at ingestion: the best candidate, unverified. */
-const toImage = (releases: MusicBrainzArtist["release-groups"]) =>
+const toImage = (releases: MusicBrainzArtistInterface["release-groups"]) =>
   coverArtCandidates(releases)[0] ?? null;
 
-const toMembers = (relations: MusicBrainzArtist["relations"]): Member[] =>
+const toMembers = (relations: MusicBrainzArtistInterface["relations"]): MemberInterface[] =>
   (relations ?? [])
     .filter((relation) => relation.type === MEMBER_RELATION && relation.artist?.name)
     .map((relation) => ({
       name: relation.artist!.name,
       instrument: (relation.attributes ?? []).join(", "),
-      // An open period means the musician is still in the band, and prints as
-      // "1977-". Knowing only the end used to print "-1990", which reads as a
-      // negative number rather than a missing start, so that case prints the
-      // year alone. Knowing neither prints nothing at all.
       period: toPeriod(toYear(relation.begin), toYear(relation.end)),
     }));
 
-const toStatus = (lifeSpan: MusicBrainzArtist["life-span"]) => {
+const toStatus = (lifeSpan: MusicBrainzArtistInterface["life-span"]) => {
   if (!lifeSpan) return "Unknown"; // MusicBrainz knows nothing: do not guess
   return lifeSpan.ended ? "Split-up" : "Active";
 };
 
-// --- The client -------------------------------------------------------------
-// fetch is injected so the tests never reach the real MusicBrainz, exactly like
-// createApp does. The server is the only thing that calls MusicBrainz: the browser
-// talks to our API and nothing else.
+// fetch is a parameter so the tests never call the real MusicBrainz.
 
 export const createMusicBrainzClient = ({
   fetchImpl = fetch,
   retryDelayMs = DEFAULT_RETRY_DELAY_MS,
-}: CreateAppOptions = {}) => {
-  // A 503 almost always means we were a fraction of a second too early, not that
-  // MusicBrainz is down. Waiting once and asking again turns the most common
-  // failure into something nobody sees. Any other status is not retried: asking
-  // twice would not change a 404.
+}: CreateAppOptionsInterface = {}) => {
+  // A 503 means "too fast": wait and try once more. Other errors are not retried.
   const get = async (path: string, params: Record<string, string>) => {
     const url = `${MUSICBRAINZ_URL}/${path}?${new URLSearchParams({ ...params, fmt: "json" })}`;
     const call = () => fetchImpl(url, { headers: { "User-Agent": USER_AGENT } });
@@ -290,38 +234,27 @@ export const createMusicBrainzClient = ({
 
   return {
     /** Artists matching what someone typed. Search results carry no discography. */
-    async searchArtists(query: string, limit = 25): Promise<MusicBrainzArtist[]> {
+    async searchArtists(query: string, limit = 25): Promise<MusicBrainzArtistInterface[]> {
       const body = await get("artist", { query, limit: String(limit) });
-      return (body as { artists?: MusicBrainzArtist[] }).artists ?? [];
+      return (body as { artists?: MusicBrainzArtistInterface[] }).artists ?? [];
     },
 
     /** Punk bands by tag, for the bulk ingestion. */
-    async searchPunkBands(limit = 100, offset = 0): Promise<MusicBrainzArtist[]> {
+    async searchPunkBands(limit = 100, offset = 0): Promise<MusicBrainzArtistInterface[]> {
       const body = await get("artist", {
         query: PUNK_QUERY,
         limit: String(limit),
         offset: String(offset),
       });
-      return (body as { artists?: MusicBrainzArtist[] }).artists ?? [];
+      return (body as { artists?: MusicBrainzArtistInterface[] }).artists ?? [];
     },
 
     /** One artist, with everything a band page needs. */
-    async getArtist(musicBrainzId: string): Promise<MusicBrainzArtist> {
-      return await get(`artist/${musicBrainzId}`, { inc: LOOKUP_INCLUDES }) as MusicBrainzArtist;
+    async getArtist(musicBrainzId: string): Promise<MusicBrainzArtistInterface> {
+      return await get(`artist/${musicBrainzId}`, { inc: LOOKUP_INCLUDES }) as MusicBrainzArtistInterface;
     },
 
-    /** The address the Cover Art Archive finally serves the file from.
-     *
-     *  coverartarchive.org answers 307 to archive.org, which answers 307 again to
-     *  the storage node holding the file: three TLS handshakes before the first
-     *  byte. Measured at 3.11 s, against 1.08 s for the resolved address — the
-     *  same as a picture served from our own site. Following the redirects once,
-     *  here, spares every visitor from following them again.
-     *
-     *  The resolved address names one storage node, which archive.org may one day
-     *  move. If a sleeve ever stops appearing, `npm run backfill-art` resolves it
-     *  again. Anything that fails returns the canonical URL untouched: a slow
-     *  picture beats no picture. */
+    /** Follows the redirects once, so the page loads the picture faster. */
     async resolveArtwork(url: string | null): Promise<string | null> {
       if (!url) return url;
 
@@ -338,7 +271,7 @@ export const createMusicBrainzClient = ({
 export type MusicBrainzClient = ReturnType<typeof createMusicBrainzClient>;
 
 /** One MusicBrainz artist, as a Band ready to be saved. */
-export const toBandFields = (artist: MusicBrainzArtist): Band => {
+export const toBandFields = (artist: MusicBrainzArtistInterface): BandInterface => {
   const name = artist.name?.trim();
   if (!name) throw new Error("A MusicBrainz artist with no name is not a band.");
 
@@ -366,11 +299,6 @@ export const toBandFields = (artist: MusicBrainzArtist): Band => {
   };
 };
 
-/** The artist a band of ours really is, among what a search returned.
- *
- *  Used to backfill artwork for the hand-written bands. The rule is deliberately
- *  strict — the names must be equal once reduced by comparableName — because a
- *  loose match puts another band's sleeve on the page, which is worse than no
- *  picture at all. */
-export const pickBestMatch = (name: string, artists: MusicBrainzArtist[]) =>
+/** Finds our band among the search results (same name only, to avoid a wrong picture). */
+export const pickBestMatch = (name: string, artists: MusicBrainzArtistInterface[]) =>
   artists.find((artist) => comparableName(artist.name) === comparableName(name));
