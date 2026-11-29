@@ -1,13 +1,9 @@
-// The Band model: a punk band in the encyclopedia.
-//
-// Validation now lives IN the schema (required, maxlength, match...). That is the
-// big difference with the old validateBand() function: Mongoose refuses to write an
-// invalid document even if a route forgets to check. The route only has to turn the
-// Mongoose error into an HTTP 400.
+// The Band model. The validation rules live in the schema, so every write through
+// the model is checked, even if a controller forgets to.
 
 import mongoose from "mongoose";
 import "../db/strict-types.ts"; // rejects { name: 42 } instead of casting it to "42"
-import type { Album, Band, Member } from "../types/index.ts";
+import type { AlbumInterface, BandInterface, MemberInterface } from "../types/index.ts";
 
 const MAX_NAME = 200;
 const MAX_TEXT = 500;
@@ -31,23 +27,21 @@ const shortList = {
   message: `A list cannot hold more than ${MAX_LIST} entries.`,
 };
 
-// Albums and members are EMBEDDED in the band, not kept in their own collection:
-// they are never read without their band. This is exactly the case where Mongo's
-// document model is simpler than a separate table.
-const albumSchema = new mongoose.Schema<Album>({
+// Albums and members are embedded: they are never read without their band.
+const albumSchema = new mongoose.Schema<AlbumInterface>({
   title: { type: String, required: true, trim: true, maxlength: MAX_TEXT },
   year: { type: String, trim: true, validate: validYear },
   type: { type: String, trim: true, maxlength: MAX_TEXT },
 }, { _id: false });
 
-const memberSchema = new mongoose.Schema<Member>({
+const memberSchema = new mongoose.Schema<MemberInterface>({
   name: { type: String, required: true, trim: true, maxlength: MAX_TEXT },
   instrument: { type: String, trim: true, maxlength: MAX_TEXT },
   period: { type: String, trim: true, maxlength: MAX_TEXT },
   otherBands: { type: [String], default: undefined, validate: shortList },
 }, { _id: false });
 
-const bandSchema = new mongoose.Schema<Band>({
+const bandSchema = new mongoose.Schema<BandInterface>({
   name: {
     type: String,
     required: [true, "A band needs a name."],
@@ -69,16 +63,14 @@ const bandSchema = new mongoose.Schema<Band>({
   themes: { type: String, trim: true, maxlength: MAX_TEXT, default: "" },
   label: { type: String, trim: true, maxlength: MAX_TEXT, default: "" },
 
-  // Provenance. The API owns these two: a client never sets them, the controllers
-  // strip them from the request body.
+  // Where the band comes from. Set by the server only, never by the client.
   source: {
     type: String,
     enum: ["manual", "musicbrainz"],
     default: "manual",
   },
-  // No default: the field must be ABSENT on a manual band. A unique index counts
-  // null as a value, so two nulls would collide — sparse only skips missing fields.
-  // This index is what makes the ingestion idempotent.
+  // Unique, so the import script never adds the same band twice. No default:
+  // a sparse index skips missing fields, but two nulls would collide.
   musicBrainzId: {
     type: String,
     trim: true,
@@ -86,12 +78,15 @@ const bandSchema = new mongoose.Schema<Band>({
     unique: true,
     sparse: true,
   },
+  // Who created the band. Set by the server from the token, never by the client.
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+  },
 }, {
   timestamps: true, // adds createdAt and updatedAt automatically
 
-  // Mongo names its key "_id" and adds "__v". The frontend expects "id". This
-  // transform does the translation on the way out, which is why the Mongo
-  // migration did not touch a single line of React.
+  // The JSON sent to the frontend has "id" instead of "_id", and no "__v".
   toJSON: {
     virtuals: true,
     versionKey: false,
@@ -99,4 +94,4 @@ const bandSchema = new mongoose.Schema<Band>({
   },
 });
 
-export default mongoose.model<Band>("Band", bandSchema);
+export default mongoose.model<BandInterface>("Band", bandSchema);

@@ -137,6 +137,26 @@ describe("POST /auth/login", () => {
   });
 });
 
+describe("roles", () => {
+  it("makes every new account a member", async () => {
+    const response = await request(app()).post("/auth/signup").send(credentials);
+    expect(response.body.role).toBe("member");
+  });
+
+  it("ignores a role sent at signup", async () => {
+    const response = await request(app()).post("/auth/signup").send({ ...credentials, role: "admin" });
+
+    expect(response.status).toBe(201);
+    expect(response.body.role).toBe("member");
+    expect((await User.findOne({ email: credentials.email }))!.role).toBe("member");
+  });
+
+  it("refuses a role that does not exist", async () => {
+    const user = new User({ ...credentials, role: "superuser" });
+    await expect(user.validate()).rejects.toThrow();
+  });
+});
+
 describe("GET /auth/verify", () => {
   it("returns the payload for a valid token", async () => {
     const token = await tokenFor();

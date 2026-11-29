@@ -1,13 +1,9 @@
-// The User model: an account that can log into the encyclopedia.
-//
-// The password is NEVER stored in clear text: the pre("save") hook below hashes it
-// with bcrypt. The minlength applies to the plaintext because Mongoose validates
-// before running the hook.
+// The User model. The password is never stored in clear text: see the hook below.
 
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import "../db/strict-types.ts"; // rejects { email: 42 } instead of casting it to "42"
-import type { User } from "../types/index.ts";
+import type { UserInterface } from "../types/index.ts";
 
 const MIN_PASSWORD = 8;
 const SALT_ROUNDS = 10;
@@ -15,7 +11,7 @@ const SALT_ROUNDS = 10;
 // Deliberately simple: something@something.extension, with no spaces.
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const userSchema = new mongoose.Schema<User>({
+const userSchema = new mongoose.Schema<UserInterface>({
   email: {
     type: String,
     required: [true, "An email is required."],
@@ -34,11 +30,16 @@ const userSchema = new mongoose.Schema<User>({
     required: [true, "A username is required."],
     trim: true,
   },
+  // Never set by signup: an admin is named directly in the database.
+  role: {
+    type: String,
+    enum: ["member", "admin"],
+    default: "member",
+  },
 }, {
   timestamps: true, // adds createdAt and updatedAt automatically
 
-  // Same translation as Band (_id -> id), and above all: the password hash never
-  // leaves in a JSON response, even if a route forgets to strip it.
+  // "_id" becomes "id", and the password hash is never sent in a response.
   toJSON: {
     virtuals: true,
     versionKey: false,
@@ -46,12 +47,8 @@ const userSchema = new mongoose.Schema<User>({
   },
 });
 
-// Hashing lives here, not in the route: no code path can write a plaintext
-// password, not even a script or a seed that forgot to hash it.
-//
-// Mongoose validates BEFORE running this hook, so the schema's minlength really
-// applies to the typed password, not to the hash.
-// An async hook receives no `next` callback: returning is enough.
+// Hashes the password with bcrypt before saving. Here and not in the route, so no
+// code can save a clear-text password. Validation runs first, on the typed password.
 userSchema.pre("save", async function hashPassword() {
   // Without this check, changing an email would re-hash an already hashed password.
   if (!this.isModified("password")) return;
@@ -60,4 +57,4 @@ userSchema.pre("save", async function hashPassword() {
   this.password = await bcrypt.hash(this.password, salt);
 });
 
-export default mongoose.model<User>("User", userSchema);
+export default mongoose.model<UserInterface>("User", userSchema);

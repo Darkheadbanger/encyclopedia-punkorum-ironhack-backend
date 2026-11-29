@@ -1,24 +1,33 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import type { Mock } from "vitest";
 import request from "supertest";
 import type { Test } from "supertest";
 import jwt from "jsonwebtoken";
 import type { HydratedDocument } from "mongoose";
 import { createApp } from "./app.ts";
 import Band from "./models/Band.model.ts";
-import type { Band as BandFields } from "./types/index.ts";
+import User from "./models/User.model.ts";
+import type { BandInterface as BandFields } from "./types/index.ts";
 
 // The in-memory MongoDB is started by test/setup.ts.
 
 // This file tests the bands API, not authentication, so the token is signed here
 // rather than obtained through /auth — faster, and one less thing to break.
 // auth.test.ts covers the real signup/login path.
-const token = jwt.sign(
-  { id: "507f1f77bcf86cd799439099", email: "editor@punkorum.com", username: "editor" },
-  process.env.TOKEN_SECRET!,
-  { algorithm: "HS256", expiresIn: "1h" }
-);
-const asEditor = (call: Test) => call.set("Authorization", `Bearer ${token}`);
+// Three accounts: the editor created the seeded band, the stranger did not, and
+// the admin may change every band.
+const EDITOR_ID = "507f1f77bcf86cd799439099";
+const STRANGER_ID = "507f1f77bcf86cd799439098";
+const ADMIN_ID = "507f1f77bcf86cd799439097";
+
+const tokenFor = (id: string, username: string) =>
+  jwt.sign({ id, email: `${username}@punkorum.com`, username }, process.env.TOKEN_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "1h",
+  });
+
+const asEditor = (call: Test) => call.set("Authorization", `Bearer ${tokenFor(EDITOR_ID, "editor")}`);
+const asStranger = (call: Test) => call.set("Authorization", `Bearer ${tokenFor(STRANGER_ID, "stranger")}`);
+const asAdmin = (call: Test) => call.set("Authorization", `Bearer ${tokenFor(ADMIN_ID, "admin")}`);
 
 const makeBand = (overrides = {}) => ({
   name: "Sex Pistols",
@@ -30,21 +39,19 @@ const makeBand = (overrides = {}) => ({
   ...overrides,
 });
 
-// A fake fetch, so no test ever calls the real MusicBrainz.
-const musicBrainzAnswer = { artists: [{ id: "mb-1", name: "Ramones" }] };
-let fetchImpl: Mock<typeof fetch>;
-const app = (options: Partial<Parameters<typeof createApp>[0]> = {}) =>
-  createApp({ fetchImpl, retryDelayMs: 0, ...options });
+const app = () => createApp();
 
 let seeded: HydratedDocument<BandFields>;
 
 beforeEach(async () => {
   await Band.deleteMany({});
-  seeded = await new Band(makeBand()).save();
-  fetchImpl = vi.fn<typeof fetch>().mockResolvedValue({
-    ok: true,
-    json: async () => musicBrainzAnswer,
-  } as Response);
+  await User.deleteMany({});
+  await User.create([
+    { _id: EDITOR_ID, email: "editor@punkorum.com", password: "password-123", username: "editor" },
+    { _id: STRANGER_ID, email: "stranger@punkorum.com", password: "password-123", username: "stranger" },
+    { _id: ADMIN_ID, email: "admin@punkorum.com", password: "password-123", username: "admin", role: "admin" },
+  ]);
+  seeded = await new Band(makeBand({ createdBy: EDITOR_ID })).save();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -237,6 +244,67 @@ describe("DELETE /bands/:id", () => {
   });
 });
 
+// A token proves WHO you are, not that the band is yours.
+describe("who may change a band", () => {
+  it("records the member who created the band", async () => {
+    const response = await asEditor(request(app()).post("/bands").send({ name: "Crass" }));
+    expect(response.status).toBe(201);
+    expect(response.body.createdBy).toBe(EDITOR_ID);
+  });
+
+  it("ignores a createdBy sent by the client", async () => {
+    const created = await asEditor(request(app()).post("/bands").send({ name: "Crass", createdBy: STRANGER_ID }));
+    expect(created.body.createdBy).toBe(EDITOR_ID);
+
+    const edited = await asEditor(request(app()).put(`/bands/${seeded.id}`).send({ createdBy: STRANGER_ID }));
+    expect(edited.status).toBe(200);
+    expect(edited.body.createdBy).toBe(EDITOR_ID);
+  });
+
+  it("refuses an edit by another member with 403", async () => {
+    const response = await asStranger(request(app()).put(`/bands/${seeded.id}`).send({ name: "Stolen" }));
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe("This band belongs to someone else.");
+    expect((await Band.findById(seeded.id))!.name).toBe("Sex Pistols");
+  });
+
+  it("refuses a deletion by another member with 403", async () => {
+    const response = await asStranger(request(app()).delete(`/bands/${seeded.id}`));
+
+    expect(response.status).toBe(403);
+    expect(await Band.findById(seeded.id)).not.toBeNull();
+  });
+
+  it("lets an admin edit and delete a band created by someone else", async () => {
+    const edited = await asAdmin(request(app()).put(`/bands/${seeded.id}`).send({ name: "The Sex Pistols" }));
+    expect(edited.status).toBe(200);
+
+    const deleted = await asAdmin(request(app()).delete(`/bands/${seeded.id}`));
+    expect(deleted.status).toBe(204);
+  });
+
+  // The initial data (db.json and MusicBrainz) has no author: it belongs to the admin.
+  it("lets only an admin change a band without createdBy", async () => {
+    const initial = await new Band(makeBand({ name: "Crass" })).save();
+
+    expect((await asEditor(request(app()).put(`/bands/${initial.id}`).send({ name: "X" }))).status).toBe(403);
+    expect((await asEditor(request(app()).delete(`/bands/${initial.id}`))).status).toBe(403);
+    expect((await asAdmin(request(app()).put(`/bands/${initial.id}`).send({ name: "Crass!" }))).status).toBe(200);
+  });
+
+  it("answers 401 when the account of the token no longer exists", async () => {
+    await User.findByIdAndDelete(EDITOR_ID);
+    const response = await asEditor(request(app()).put(`/bands/${seeded.id}`).send({ name: "X" }));
+    expect(response.status).toBe(401);
+  });
+
+  it("answers 404 before 403 for an unknown band", async () => {
+    const response = await asStranger(request(app()).delete("/bands/507f1f77bcf86cd799439011"));
+    expect(response.status).toBe(404);
+  });
+});
+
 describe("concurrent writes", () => {
   it("keeps every band when several are created at the same time", async () => {
     const server = app();
@@ -259,8 +327,8 @@ describe("unexpected errors reach the central handler", () => {
     ["GET /bands", "find" as const, (server: ReturnType<typeof app>) => request(server).get("/bands")],
     ["GET /bands/:id", "findById" as const, (server: ReturnType<typeof app>) => request(server).get("/bands/507f1f77bcf86cd799439011")],
     ["POST /bands", "create" as const, (server: ReturnType<typeof app>) => asEditor(request(server).post("/bands").send({ name: "Crass" }))],
-    ["PUT /bands/:id", "findByIdAndUpdate" as const, (server: ReturnType<typeof app>) => asEditor(request(server).put("/bands/507f1f77bcf86cd799439011").send({ name: "Crass" }))],
-    ["DELETE /bands/:id", "findByIdAndDelete" as const, (server: ReturnType<typeof app>) => asEditor(request(server).delete("/bands/507f1f77bcf86cd799439011"))],
+    ["PUT /bands/:id", "findById" as const, (server: ReturnType<typeof app>) => asEditor(request(server).put("/bands/507f1f77bcf86cd799439011").send({ name: "Crass" }))],
+    ["DELETE /bands/:id", "findById" as const, (server: ReturnType<typeof app>) => asEditor(request(server).delete("/bands/507f1f77bcf86cd799439011"))],
   ])("%s answers 500 when the database throws", async (_label, method, call) => {
     vi.spyOn(Band, method).mockRejectedValue(new Error("database is down") as never);
     vi.spyOn(console, "error").mockImplementation(() => {});

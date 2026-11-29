@@ -1,16 +1,13 @@
-// Business logic for bands.
-//
-// No try/catch: Express 5 forwards a rejected async handler to the error-handling
-// middleware on its own. app.test.ts locks that behaviour in.
+// No try/catch: Express 5 sends async errors to the central error handler.
 
 import type { Request, Response } from "express";
 import Band from "../models/Band.model.ts";
 import Review from "../models/Review.model.ts";
+import User from "../models/User.model.ts";
 import { httpError } from "../types/httpError.ts";
 import { httpSuccess } from "../types/httpSuccess.ts";
 
 export const getAllBands = async (req: Request, res: Response) => {
-  // _id breaks ties between bands created in the same millisecond.
   res.json(await Band.find().sort({ createdAt: -1, _id: -1 }));
 };
 
@@ -23,27 +20,50 @@ export const getOneBand = async (req: Request, res: Response) => {
   res.json(band);
 };
 
-// The server owns the id, the provenance and the timestamps, never the client. A
-// band created through the API is manual by definition; only the ingestion writes
-// the other two.
-//
-// createdAt matters more than it looks: GET /bands sorts on it, so a band posted
-// with createdAt in the year 2099 would sit at the top of the encyclopedia for
-// the next seventy years. Mongoose overwrites it on update but honours it on
-// create, which is why it has to be stripped here.
+// Mass assignment protection: the server owns the id, the source, the author and
+// the dates. A fake createdAt in 2099 would keep a band at the top of the list forever.
 const fromClient = (body: unknown) => {
-  const { id, _id, source, musicBrainzId, createdAt, updatedAt, ...data } =
+  const { id, _id, source, musicBrainzId, createdBy, createdAt, updatedAt, ...data } =
     (body ?? {}) as Record<string, unknown>;
   return data;
 };
 
 export const createBand = async (req: Request, res: Response) => {
-  res.status(httpSuccess.Created).json(await Band.create(fromClient(req.body)));
+  const band = await Band.create({ ...fromClient(req.body), createdBy: req.payload!.id });
+  res.status(httpSuccess.Created).json(band);
+};
+
+// Only the member who created the band, or an admin, may change it. The bands of
+// the initial data have no createdBy, so only an admin can change them.
+// The role is read from the database, not from the token: a token lives 7 days.
+const findBandYouMayChange = async (req: Request, res: Response) => {
+  const band = await Band.findById(req.params.id);
+  if (!band) {
+    res.status(httpError.NotFound).json({ error: "Band not found." });
+    return null;
+  }
+
+  const user = await User.findById(req.payload!.id);
+  if (!user) {
+    res.status(httpError.Unauthorized).json({ error: "Token missing or invalid." });
+    return null;
+  }
+
+  const isAuthor = band.createdBy?.equals(user._id) ?? false;
+  if (!isAuthor && user.role !== "admin") {
+    // 403, not 401: the request IS authenticated, the band is simply not yours.
+    res.status(httpError.Forbidden).json({ error: "This band belongs to someone else." });
+    return null;
+  }
+  return band;
 };
 
 export const modifyBand = async (req: Request, res: Response) => {
+  const allowed = await findBandYouMayChange(req, res);
+  if (!allowed) return;
+
   const data = fromClient(req.body);
-  const band = await Band.findByIdAndUpdate(req.params.id, data, {
+  const band = await Band.findByIdAndUpdate(allowed._id, data, {
     returnDocument: "after",
     runValidators: true, // Mongoose only validates on create otherwise
   });
@@ -55,17 +75,16 @@ export const modifyBand = async (req: Request, res: Response) => {
 };
 
 export const deleteBand = async (req: Request, res: Response) => {
-  const band = await Band.findByIdAndDelete(req.params.id);
+  const allowed = await findBandYouMayChange(req, res);
+  if (!allowed) return;
+
+  const band = await Band.findByIdAndDelete(allowed._id);
   if (!band) {
     res.status(httpError.NotFound).json({ error: "Band not found." });
     return;
   }
 
-  // A review is about a band. Without this, deleting the band left its reviews
-  // behind, showing on /reviews as "A band that is no longer here" — and since
-  // that page offers no Edit or Delete, not even their author could remove them.
-  // Deleted after the band, not before: if the band turns out not to exist, the
-  // reviews must stay exactly where they are.
+  // Delete its reviews too, so none is left pointing at a missing band.
   await Review.deleteMany({ band: band._id });
 
   res.status(httpSuccess.NoContent).end();

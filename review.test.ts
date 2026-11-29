@@ -14,7 +14,7 @@ import { createApp } from "./app.ts";
 import Band from "./models/Band.model.ts";
 import Review from "./models/Review.model.ts";
 import User from "./models/User.model.ts";
-import type { Band as BandFields, Review as ReviewFields } from "./types/index.ts";
+import type { BandInterface as BandFields, ReviewInterface as ReviewFields } from "./types/index.ts";
 
 // The in-memory MongoDB is started by test/setup.ts.
 
@@ -291,6 +291,11 @@ describe("what a review's author cannot set", () => {
 // showing as "A band that is no longer here" on a page that offers no Delete —
 // so not even their author could get rid of them.
 describe("deleting a band takes its reviews with it", () => {
+  // Only the member who created a band may delete it.
+  beforeEach(async () => {
+    await Band.updateOne({ _id: band._id }, { createdBy: author._id });
+  });
+
   it("removes the reviews of the deleted band", async () => {
     const response = await as(request(app()).delete(`/bands/${band._id}`), authorToken);
 

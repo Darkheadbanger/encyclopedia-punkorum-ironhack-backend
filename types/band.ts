@@ -1,28 +1,27 @@
-// The types of a punk band. The Mongoose schema (models/Band.model.ts) builds on
-// these interfaces: if a field changes here, tsc flags the schema that did not follow.
+// The types of a band, used by the Mongoose schema in models/Band.model.ts.
 
-export interface Album {
+import type { Types } from "mongoose";
+
+export interface AlbumInterface {
   title: string;
   year?: string;
   type?: string;
 }
 
-export interface Member {
+export interface MemberInterface {
   name: string;
   instrument?: string;
   period?: string;
   otherBands?: string[];
 }
 
-/** Where a band's data came from. It is a credit, not a permission: both are
- *  editable and deletable through the API. */
+/** Where a band's data came from. Both kinds can be edited and deleted. */
 export type BandSource = "manual" | "musicbrainz";
 
-export interface Band {
+export interface BandInterface {
   name: string;
   source: BandSource;
-  /** Set only on an ingested band. Absent — not null — on a manual one, because a
-   *  unique index treats null as a value and two nulls would collide. */
+  /** Only on an imported band (absent, not null, on a manual one). */
   musicBrainzId?: string;
   country: string;
   location: string;
@@ -32,18 +31,18 @@ export interface Band {
   genre: string[];
   disambiguation: string;
   image: string | null;
-  albums: Album[];
-  members: Member[];
+  albums: AlbumInterface[];
+  members: MemberInterface[];
   type: string;
   description: string;
   themes: string;
   label: string;
+  /** The member who created the band. Absent on the initial data: only an admin can change those. */
+  createdBy?: Types.ObjectId;
 }
 
-// A band as written in db.json — hand-written data, so it carries no provenance:
-// the schema defaults it to "manual". "id" and "editable" are leftovers from the
-// frontend's old shape; seed.ts strips them, along with "source", before inserting.
-export interface BandFromJsonFile extends Partial<Band> {
+// A band as written in db.json, read by transferFakeDbToMongoDB.ts.
+export interface BandFromJsonFileInterface extends Partial<BandInterface> {
   id?: string;
   editable?: boolean;
 }
