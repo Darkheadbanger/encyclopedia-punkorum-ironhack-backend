@@ -1,4 +1,4 @@
-// The seed file, checked against the shapes the frontend actually filters on.
+// The data file of transferFakeDbToMongoDB.ts, checked against the shapes the frontend actually filters on.
 //
 // This test exists because of a bug nobody saw for weeks: db.json stored release
 // types as free text — "Album", "Live" — while the discography tabs filter on

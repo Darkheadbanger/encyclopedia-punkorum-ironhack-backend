@@ -69,7 +69,7 @@ describe("disconnectFromDatabase", () => {
     expect(mongoose.connection.readyState).toBe(DISCONNECTED);
   });
 
-  // seed.ts calls it in its catch block, where the connection may never have opened.
+  // transferFakeDbToMongoDB.ts calls it in its catch block, where the connection may never have opened.
   it("does not throw when there is nothing to close", async () => {
     await disconnectFromDatabase();
     await expect(disconnectFromDatabase()).resolves.toBeUndefined();

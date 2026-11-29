@@ -1,4 +1,4 @@
-// Fills the encyclopedia from MusicBrainz. Run it with: npm run ingest
+// Fills the encyclopedia from MusicBrainz. Run it with: npm run importMusicBrainzBandsToMongoDB
 //
 // Idempotent and NON-DESTRUCTIVE, which is the whole point: it only inserts bands
 // it does not already have, and never touches an existing one. Someone corrects a
@@ -26,7 +26,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const count = Number(process.argv[2]) || DEFAULT_COUNT;
 
-async function ingest() {
+async function importMusicBrainzBandsToMongoDB() {
   await connectToDatabase();
   // The unique index on musicBrainzId is what guarantees no duplicate, even if two
   // runs overlap. Mongo builds it, so wait for it before writing.
@@ -94,8 +94,8 @@ async function ingest() {
   await disconnectFromDatabase();
 }
 
-ingest().catch(async (error: unknown) => {
-  console.error("The ingestion failed:", error instanceof Error ? error.message : error);
+importMusicBrainzBandsToMongoDB().catch(async (error: unknown) => {
+  console.error("The import failed:", error instanceof Error ? error.message : error);
   await disconnectFromDatabase();
   process.exit(1);
 });

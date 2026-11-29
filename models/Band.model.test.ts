@@ -1,7 +1,7 @@
 // The Band schema, tested directly rather than through HTTP.
 //
 // app.test.ts checks the status codes the API answers; this file checks the rules
-// themselves. A rule broken here is broken for every caller, including seed.ts,
+// themselves. A rule broken here is broken for every caller, including transferFakeDbToMongoDB.ts,
 // which never goes through a route.
 
 import { describe, it, expect, afterEach } from "vitest";

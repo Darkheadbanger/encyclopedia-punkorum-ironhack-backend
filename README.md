@@ -35,8 +35,8 @@ Then start the front end (`npm run dev` in the other repository, port 5173).
 | `npm run test:run` | Runs all the tests once |
 | `npm test` | Tests in watch mode |
 | `npm run typecheck` | TypeScript check, emits nothing |
-| `npm run seed` | **Empties** the bands collection, then loads `db.json` into it |
-| `npm run ingest` | Adds bands from MusicBrainz (only the missing ones, never overwrites) |
+| `npm run transferFakeDbToMongoDB` | **Empties** the bands collection, then loads `db.json` into it |
+| `npm run importMusicBrainzBandsToMongoDB` | Adds bands from MusicBrainz (only the missing ones, never overwrites) |
 | `npm run backfill-art` | Finds artwork for bands that have none |
 
 Node runs the `.ts` files directly by stripping the types: there is no build step and no
@@ -153,12 +153,12 @@ config/jwt.ts     Token algorithm, lifetime and secret
 db/               MongoDB connection, strict type checking for Mongoose
 models/           User, Band, Review (Mongoose schemas)
 routes/           URL → controller, and which routes are protected
-controllers/      What each route does (auth, bands, reviews, MusicBrainz import)
+controllers/      What each route does (auth, bands, reviews)
 middleware/       isAuthenticated: checks the JWT
 services/         MusicBrainz client (the only file that knows MusicBrainz)
 types/            Shared TypeScript types
-seed.ts, ingest.ts, backfill-art.ts   Scripts to fill the database
-db.json           Source data for the seed script. The API never reads it
+transferFakeDbToMongoDB.ts, importMusicBrainzBandsToMongoDB.ts, backfill-art.ts Scripts to fill the database
+db.json           Source data for transferFakeDbToMongoDB.ts. The API never reads it
 ```
 
 `app.ts` and `server.ts` are split so the tests can import the app without opening a port.

@@ -8,8 +8,8 @@
     "dev": "node --watch server.ts",
     "test": "vitest",
     "test:run": "vitest run",
-    "seed": "node seed.ts",
-    "ingest": "node ingest.ts",
+    "transferFakeDbToMongoDB": "node transferFakeDbToMongoDB.ts",
+    "importMusicBrainzBandsToMongoDB": "node importMusicBrainzBandsToMongoDB.ts",
     "backfill-art": "node backfill-art.ts",
     "download-art": "node download-art.ts",
     "typecheck": "tsc"

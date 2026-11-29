@@ -12,7 +12,7 @@
 //
 // Re-running is safe: a band already pointing at a local path is skipped.
 //
-// NOTE: db.json still holds `null` for these bands. After a `npm run seed`, run
+// NOTE: db.json still holds `null` for these bands. After a `npm run transferFakeDbToMongoDB`, run
 // `npm run backfill-art` then this script again to get the pictures back.
 
 import "dotenv/config";
