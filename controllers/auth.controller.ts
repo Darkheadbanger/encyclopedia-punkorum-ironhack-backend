@@ -1,17 +1,15 @@
-// Signup, login and token check. Hashing lives in the User model, so nothing here
-// ever touches a clear-text password beyond comparing it.
+// Signup, login and token check. The password is hashed in the User model.
 
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.model.ts";
 import { TOKEN_ALGORITHM, TOKEN_EXPIRES_IN, tokenSecret } from "../config/jwt.ts";
-import type { TokenPayload } from "../types/index.ts";
+import type { TokenPayloadInterface } from "../types/index.ts";
 import { httpError } from "../types/httpError.ts";
 import { httpSuccess } from "../types/httpSuccess.ts";
 
-// Same answer whether the email is unknown or the password wrong: anything else
-// would let a stranger discover which accounts exist.
+// Same message for a wrong email or a wrong password: no one can guess which accounts exist.
 const REJECTED = { error: "Incorrect email or password." };
 
 export const signup = async (req: Request, res: Response) => {
@@ -35,7 +33,7 @@ export const login = async (req: Request, res: Response) => {
     return;
   }
 
-  const payload: TokenPayload = {
+  const payload: TokenPayloadInterface = {
     id: user.id,
     email: user.email,
     username: user.username,
@@ -49,13 +47,8 @@ export const login = async (req: Request, res: Response) => {
   });
 };
 
-// Reached only through isAuthenticated, so the signature is already verified.
-//
-// But a signature only proves the token was issued by us a week ago — not that
-// the account still exists. Echoing the payload back kept a deleted account
-// logged in until its token expired, still able to write, and left its reviews
-// signed by nobody. Reading the account is one query per page load, and it is
-// also how a changed username reaches the page without logging in again.
+// GET /auth/verify, after isAuthenticated. A valid token does not prove that the
+// account still exists, so the user is read again from the database.
 export const verify = async (req: Request, res: Response) => {
   const user = await User.findById(req.payload!.id);
   if (!user) {

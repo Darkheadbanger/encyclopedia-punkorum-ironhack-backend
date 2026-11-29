@@ -1,7 +1,4 @@
-// The /auth endpoints. The prefix itself is declared in app.ts.
-//
-// There is no /logout: the client simply drops its token. Adding one would mean
-// keeping a list of revoked tokens server-side — a real feature, not a formality.
+// The /auth endpoints. No /logout: the client simply deletes its token.
 
 import { Router } from "express";
 import * as authCtrl from "../controllers/auth.controller.ts";

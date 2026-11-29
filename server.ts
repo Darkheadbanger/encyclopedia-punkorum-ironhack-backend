@@ -1,8 +1,4 @@
-// Starts the Express application for real. Everything else lives in app.ts, which
-// the tests import without ever opening a port.
-//
-// Import order matters: "dotenv/config" must run FIRST, because app.ts reads
-// process.env as soon as it is loaded.
+// Starts the server. "dotenv/config" must be imported first: app.ts reads process.env.
 
 import "dotenv/config";
 import { createApp } from "./app.ts";
@@ -11,14 +7,10 @@ import { connectToDatabase } from "./db/index.ts";
 
 const PORT = process.env.PORT || 3001;
 
-// Same reasoning as the database below, applied to the signing secret: tokenSecret()
-// throws on use, so without this check the server would boot happily and only break
-// on the first login, as a generic 500. Better to never start.
+// No secret, no start: otherwise the first login would fail with a 500.
 tokenSecret();
 
-// Connect to MongoDB BEFORE opening the port. If the database does not answer the
-// server does not start: a startup that fails loudly beats an API that accepts
-// requests only to answer 500 to every one of them.
+// Connect to MongoDB before opening the port: no database, no server.
 try {
   await connectToDatabase();
 } catch (error) {
@@ -30,14 +22,11 @@ const app = createApp();
 
 const server = app.listen(PORT, () => {
   console.log(`Encyclopedia Punkorum API on port ${PORT}`);
-  // Printed because a wrong FRONTEND_URL is invisible otherwise: the browser reports
-  // a CORS error, the server reports nothing at all. One log line saves the hunt.
+  // Logged because a wrong FRONTEND_URL only shows up as a CORS error in the browser.
   console.log(`Accepting browser requests from ${process.env.FRONTEND_URL ?? "http://localhost:5173"}`);
 });
 
-// Render (and Docker, and Ctrl+C) send SIGTERM/SIGINT, then kill the process a few
-// seconds later. Closing the server first lets in-flight requests finish instead of
-// being cut off mid-air.
+// On stop (Render, Ctrl+C), let the current requests finish before exiting.
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => {
     console.log(`${signal} received, shutting down.`);

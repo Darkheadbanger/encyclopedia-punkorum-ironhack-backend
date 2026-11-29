@@ -1,5 +1,4 @@
-// Single source of truth for token signing. The secret is read at call time, never
-// at import time, so a missing one fails loudly on use rather than silently.
+// Token settings, in one place. The secret is read when used, not when imported.
 
 export const TOKEN_ALGORITHM = "HS256" as const;
 

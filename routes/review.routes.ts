@@ -1,9 +1,5 @@
-// The /reviews endpoints. The prefix itself is declared in app.ts.
-//
-// Reading is public, like the bands: an encyclopedia is meant to be consulted.
-// Writing requires an account. Changing or deleting one requires being its
-// author — that second check lives in the controller, because it needs the
-// document itself, which a middleware would have to load a second time.
+// The /reviews endpoints. Reading is public, writing requires an account.
+// The "only the author" check is in the controller, which loads the review anyway.
 
 import { Router } from "express";
 import * as reviewCtrl from "../controllers/review.controller.ts";

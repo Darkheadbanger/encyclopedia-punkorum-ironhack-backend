@@ -1,12 +1,6 @@
-// Business logic for reviews.
-//
-// What separates reviews from bands: a review has an owner. A valid token proves
-// WHO you are, not that the review is yours — so modify and delete re-read the
-// document and compare its author to the token before touching anything. Checking
-// only that a token exists would let any member rewrite anyone's review.
-//
-// No try/catch: Express 5 forwards a rejected async handler to the error-handling
-// middleware on its own.
+// Reviews have an owner: a token proves WHO you are, not that the review is yours,
+// so modify and delete compare the author with the token first.
+// No try/catch: Express 5 sends async errors to the central error handler.
 
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
@@ -15,27 +9,17 @@ import Review from "../models/Review.model.ts";
 import { httpError } from "../types/httpError.ts";
 import { httpSuccess } from "../types/httpSuccess.ts";
 
-// Only the username of the author is ever sent: the model hides the password hash,
-// but there is no reason to publish an email address either.
+// Only the username is sent, never the email.
 const AUTHOR_FIELDS = "username";
 
-// The author, the id and the timestamps belong to the server. Otherwise anyone
-// could sign a review with someone else's name, which is exactly what the
-// ownership check below is meant to prevent.
-//
-// `band` survives here because createReview needs it; modifyReview drops it
-// separately. A review belongs to one band for its whole life — letting an edit
-// move it would hand a member the ability to re-aim their words at any band,
-// including one that does not exist.
+// Mass assignment protection: the server sets the author, the id and the dates.
+// Otherwise a client could sign a review with someone else's name.
 const fromClient = (body: unknown) => {
   const { id, _id, author, createdAt, updatedAt, ...data } = (body ?? {}) as Record<string, unknown>;
   return data;
 };
 
-// An id that is not an ObjectId is not a crash, just a review that does not exist.
-// Handled here rather than in the central CastError branch, which answers with a
-// band's wording.
-// Express types a route parameter as string | string[]; both go through String().
+// An invalid id is simply a review that does not exist (404, not a crash).
 const findReview = async (id: string | string[]) =>
   mongoose.isValidObjectId(String(id)) ? Review.findById(String(id)) : null;
 
@@ -49,14 +33,13 @@ const refuse = (res: Response) => {
 };
 
 export const getAllReviews = async (req: Request, res: Response) => {
-  // ?band=<id> narrows the list to one band; without it, the latest of all.
+  // ?band=<id> returns the reviews of one band only.
   const band = req.query.band === undefined ? undefined : String(req.query.band);
   if (band !== undefined && !mongoose.isValidObjectId(band)) {
     res.status(httpError.BadRequest).json({ error: `"band" has the wrong type.` });
     return;
   }
 
-  // _id breaks ties between reviews written in the same millisecond.
   res.json(
     await Review.find(band ? { band } : {})
       .populate("author", AUTHOR_FIELDS)
@@ -74,11 +57,7 @@ export const getOneReview = async (req: Request, res: Response) => {
 };
 
 export const createReview = async (req: Request, res: Response) => {
-  // The band is read from the body here and NOWHERE ELSE: a review is about one
-  // band for its whole life, so modifyReview strips it. It also has to exist —
-  // the schema only checks that the id is an ObjectId, not that it points at
-  // anything, and a review of a band that was never there reads as "A band that
-  // is no longer here" on the page.
+  // The band must really exist: the schema only checks the id format.
   const { band: claimed, ...data } = fromClient(req.body);
   const band = String(claimed ?? "");
   if (!mongoose.isValidObjectId(band) || !(await Band.exists({ _id: band }))) {
@@ -105,9 +84,7 @@ export const modifyReview = async (req: Request, res: Response) => {
     return;
   }
 
-  // set() then save() rather than findByIdAndUpdate: the document is already
-  // loaded for the ownership check, and save() runs the validators by default.
-  // The band is dropped: an edit changes what you said, not what you said it about.
+  // save() runs the schema validators. The band cannot be changed by an edit.
   const { band, ...data } = fromClient(req.body);
   review.set(data);
   await review.save();

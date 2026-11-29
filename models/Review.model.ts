@@ -1,23 +1,17 @@
-// The Review model: what a member thinks of a band.
-//
-// Unlike albums and members, a review is NOT embedded in its band. An album is
-// never read without its band; a review is — "the latest reviews", "everything
-// this member wrote" — and it belongs to the person who signed it, not to the
-// band. Hence its own collection and two references.
-//
-// Validation lives in the schema, like everywhere else here: no route can write a
-// review with no text or a rating of 11, even a route that forgot to check.
+// The Review model. Unlike albums, a review has its own collection: it is also
+// read without its band ("latest reviews"), and it belongs to its author.
+// It references one user (author) and one band.
 
 import mongoose from "mongoose";
 import "../db/strict-types.ts"; // rejects { rating: "5" } instead of casting it to 5
-import type { Review } from "../types/index.ts";
+import type { ReviewInterface } from "../types/index.ts";
 
 const MIN_CONTENT = 10;
 const MAX_CONTENT = 5000;
 const MIN_RATING = 1;
 const MAX_RATING = 5;
 
-const reviewSchema = new mongoose.Schema<Review>({
+const reviewSchema = new mongoose.Schema<ReviewInterface>({
   content: {
     type: String,
     required: [true, "A review needs something to say."],
@@ -36,8 +30,7 @@ const reviewSchema = new mongoose.Schema<Review>({
       message: "A rating is a whole number of stars.",
     },
   },
-  // Written by the server from the verified token, never by the client: the
-  // controller strips it from the body. Same reasoning as a band's provenance.
+  // Set by the server from the token, never by the client.
   author: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
@@ -51,8 +44,7 @@ const reviewSchema = new mongoose.Schema<Review>({
 }, {
   timestamps: true, // adds createdAt and updatedAt automatically
 
-  // Same translation as Band and User: Mongo's _id becomes the id the frontend
-  // expects, and __v never leaves.
+  // "_id" becomes "id" in the JSON, like the other models.
   toJSON: {
     virtuals: true,
     versionKey: false,
@@ -60,8 +52,7 @@ const reviewSchema = new mongoose.Schema<Review>({
   },
 });
 
-// Reviews are almost always read for one band, newest first. Without this index
-// Mongo reads the whole collection to answer that.
+// Reviews are usually read for one band, newest first: this index makes it fast.
 reviewSchema.index({ band: 1, createdAt: -1 });
 
-export default mongoose.model<Review>("Review", reviewSchema);
+export default mongoose.model<ReviewInterface>("Review", reviewSchema);

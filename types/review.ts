@@ -3,7 +3,7 @@
 
 import type { Types } from "mongoose";
 
-export interface Review {
+export interface ReviewInterface {
   content: string;
   rating: number;
   // References, not embedded copies: a review outlives the page it was read on,
