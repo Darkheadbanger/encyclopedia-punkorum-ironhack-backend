@@ -14,8 +14,9 @@ a collaborative encyclopedia of punk bands. Built with **Express 5**, **MongoDB*
 | Database | MongoDB Atlas, Mongoose 9 |
 | Authentication | JSON Web Token (jsonwebtoken), bcryptjs |
 | Security | cors, express-rate-limit |
+| Logging | morgan (one line per request, silent during the tests) |
 | Tests | Vitest, Supertest, mongodb-memory-server |
-| External data | MusicBrainz API (server side only) |
+| External data | MusicBrainz API, called only by the seeding scripts |
 | Hosting | Render |
 
 ## Run it locally
@@ -63,7 +64,7 @@ Three collections. Diagram: [dbdiagram.io](https://dbdiagram.io/d/Encyclopedia-P
 
 | Model | Main fields | Notes |
 |---|---|---|
-| **User** | `email` (unique), `password`, `username` | The password is hashed with bcrypt in a `pre("save")` hook, and never sent back in a response |
+| **User** | `email` (unique), `password`, `username`, `role` (`member` or `admin`) | The password is hashed with bcrypt in a `pre("save")` hook, and never sent back in a response. `role` defaults to `member` and is never set by signup: an admin is named directly in the database |
 | **Band** | `name`, `country`, `status`, `formed`, `genre[]`, `albums[]`, `members[]`, `source`, `musicBrainzId`... | Albums and members are **embedded** sub-documents: they are never read without their band |
 | **Review** | `content`, `rating` (1 to 5), `author` → User, `band` → Band | Its own collection, with two references: a review is also read on its own (latest reviews) |
 
@@ -93,13 +94,17 @@ one that forgot to check. All models return `id` instead of Mongo's `_id`.
 | `GET` | `/bands` | All bands, newest first |
 | `GET` | `/bands/:id` | One band. `404` if unknown |
 | `POST` | `/bands` 🔒 | Creates a band. `201`, `400` if invalid |
-| `PUT` | `/bands/:id` 🔒 | Updates a band (validated). `404` if unknown |
-| `DELETE` | `/bands/:id` 🔒 | Deletes a band and its reviews. `204` |
-| `GET` | `/bands/upstream?q=` 🔒 | Searches MusicBrainz, returns candidates in our own format |
-| `POST` | `/bands/import` 🔒 | Imports a band from MusicBrainz. `201`, `409` if already there |
+| `PUT` | `/bands/:id` 🔒 | Updates a band (validated). **`403` if the band is not yours and you are not an admin**. `404` if unknown |
+| `DELETE` | `/bands/:id` 🔒 | Deletes a band and its reviews. **`403` if the band is not yours and you are not an admin**. `204` |
 
-The server owns `id`, `source`, `musicBrainzId` and the timestamps: they are removed from
-the request body if a client sends them.
+**Who may change a band:** the member who created it (`createdBy`), or an admin. The bands
+of the initial data have no `createdBy`, so only an admin can change those. The role is
+read from the database on every write and never taken from the token: a token lives seven
+days, so a demotion would otherwise take a week to take effect.
+
+The server owns `id`, `source`, `musicBrainzId`, `createdBy` and the timestamps: they are
+removed from the request body if a client sends them. A band is never imported through the
+API: MusicBrainz is only used by the seeding scripts listed below.
 
 ### Reviews — `/reviews`
 
@@ -137,12 +142,15 @@ turns it into the right status:
 | Passwords hashed with bcrypt (10 salt rounds) | A stolen database does not reveal passwords |
 | JWT signed with HS256, algorithm pinned on verification | Blocks the `alg: none` and algorithm-confusion attacks |
 | Token checked against the database on `/auth/verify` | A deleted account cannot stay logged in |
+| Author-or-admin check on band edit/delete (`403`) | Nobody can change a band they did not create |
 | Author check on review edit/delete (`403`) | Nobody can change someone else's review |
+| Role read from the database on every write | A token lives 7 days, so a demotion takes effect at once |
+| `role` never read from the request body | Nobody can sign themselves up as an admin |
 | CORS limited to `FRONTEND_URL` | Other websites cannot call the API from a visitor's browser |
 | Rate limit: 100 requests per minute per IP | A script cannot hammer the server |
 | Body limit: 100 kB | Huge payloads are refused |
 | Secrets only in environment variables | Nothing secret is committed |
-| MusicBrainz only called by the server | The browser never talks to a third-party API |
+| MusicBrainz only called by the seeding scripts | No visitor can trigger a call to a third party |
 
 ## Project structure
 
@@ -155,7 +163,7 @@ models/           User, Band, Review (Mongoose schemas)
 routes/           URL → controller, and which routes are protected
 controllers/      What each route does (auth, bands, reviews)
 middleware/       isAuthenticated: checks the JWT
-services/         MusicBrainz client (the only file that knows MusicBrainz)
+services/         MusicBrainz client (the only file that knows MusicBrainz), used by the scripts only
 types/            Shared TypeScript types
 transferFakeDbToMongoDB.ts, importMusicBrainzBandsToMongoDB.ts, backfill-art.ts Scripts to fill the database
 db.json           Source data for transferFakeDbToMongoDB.ts. The API never reads it
@@ -169,7 +177,7 @@ db.json           Source data for transferFakeDbToMongoDB.ts. The API never read
 npm run test:run
 ```
 
-Around 290 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
+283 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
 (mongodb-memory-server), so they never touch the real database, and MusicBrainz is
 replaced by a fake client. They cover every route, the models' validation, the
 authentication middleware, the JWT configuration and the error handler.

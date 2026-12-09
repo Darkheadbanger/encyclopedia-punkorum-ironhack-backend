@@ -3,6 +3,7 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import cors from "cors";
+import morgan from "morgan";
 import mongoose from "mongoose";
 import rateLimit from "express-rate-limit";
 import bandRoutes from "./routes/band.routes.ts";
@@ -20,6 +21,12 @@ export function createApp() {
   // Render puts one proxy in front of us: without this, every visitor has the
   // proxy's IP and the rate limit treats them all as one person.
   app.set("trust proxy", 1);
+
+  // Morgan logs one line per request (method, URL, status, time).
+  // Silent during the tests, so their output stays readable.
+  if (process.env.NODE_ENV !== "test") {
+    app.use(morgan("dev"));
+  }
 
   app.use(cors({ origin: FRONTEND_URL })); // only our frontend may call the API
   app.use(express.json({ limit: "100kb" }));
