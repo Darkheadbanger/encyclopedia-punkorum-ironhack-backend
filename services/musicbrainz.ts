@@ -196,7 +196,11 @@ const toMembers = (relations: MusicBrainzArtistInterface["relations"]): MemberIn
 
 const toStatus = (lifeSpan: MusicBrainzArtistInterface["life-span"]) => {
   if (!lifeSpan) return "Unknown"; // MusicBrainz knows nothing: do not guess
-  return lifeSpan.ended ? "Split-up" : "Active";
+  // `ended` and `end` are two separate fields over there, and some artists carry
+  // an end date with `ended` left unset. An end date is an end: without this the
+  // import would build a band that is Active and disbanded at once, which the Band
+  // model now refuses — rightly, since the band page would print both side by side.
+  return lifeSpan.ended || lifeSpan.end ? "Split-up" : "Active";
 };
 
 // fetch is a parameter so the tests never call the real MusicBrainz.

@@ -94,4 +94,47 @@ const bandSchema = new mongoose.Schema<BandInterface>({
   },
 });
 
+// A band that is still playing cannot have a year it broke up. The two fields say
+// opposite things, and nothing else in the application would notice: the band page
+// would simply print "Status: Active" and "Years active: 1977 - 2015" side by side.
+const ACTIVE = "Active";
+const CONTRADICTION = "A band that is still active cannot have a year it disbanded.";
+
+const contradicts = (status: unknown, disbanded: unknown) =>
+  status === ACTIVE && typeof disbanded === "string" && disbanded.trim() !== "";
+
+/** A ValidationError by hand, so app.ts answers 400 with our message. */
+const contradictionError = () => {
+  const error = new mongoose.Error.ValidationError();
+  error.addError(
+    "disbanded",
+    new mongoose.Error.ValidatorError({ path: "disbanded", message: CONTRADICTION }),
+  );
+  return error;
+};
+
+// POST, and any other .save(): both fields are on the document, so we read them there.
+bandSchema.pre("validate", function () {
+  if (contradicts(this.status, this.disbanded)) {
+    this.invalidate("disbanded", CONTRADICTION);
+  }
+});
+
+// PUT: findByIdAndUpdate never builds a document, so the hook above never runs.
+// An update may also carry only one of the two fields, so the missing one is read
+// from the band as it stands.
+bandSchema.pre("findOneAndUpdate", async function () {
+  const update = this.getUpdate() as Record<string, unknown> | null;
+  if (!update) return;
+
+  const current = await this.model
+    .findOne(this.getQuery())
+    .lean<{ status?: string; disbanded?: string | null } | null>();
+
+  const status = "status" in update ? update.status : current?.status;
+  const disbanded = "disbanded" in update ? update.disbanded : current?.disbanded;
+
+  if (contradicts(status, disbanded)) throw contradictionError();
+});
+
 export default mongoose.model<BandInterface>("Band", bandSchema);

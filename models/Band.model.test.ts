@@ -188,3 +188,52 @@ describe("Band schema — toJSON", () => {
     expect(json.updatedAt).toBeInstanceOf(Date);
   });
 });
+
+describe("Band schema — active and disbanded contradict each other", () => {
+  const CONTRADICTION = "A band that is still active cannot have a year it disbanded.";
+
+  it("refuses a band that is active and has a year it broke up", async () => {
+    const errors = await errorsOf({ name: "Jeruji", status: "Active", disbanded: "2015" });
+    expect(errors.disbanded?.message).toBe(CONTRADICTION);
+  });
+
+  it("accepts a band that broke up and says when", async () => {
+    expect(await errorsOf({ name: "Crass", status: "Split-up", disbanded: "1984" })).toEqual({});
+  });
+
+  it("accepts a band that is active and has no end", async () => {
+    expect(await errorsOf({ name: "Napalm Death", status: "Active" })).toEqual({});
+    expect(await errorsOf({ name: "Napalm Death", status: "Active", disbanded: "" })).toEqual({});
+  });
+
+  // findByIdAndUpdate never builds a document, so the pre("validate") hook above
+  // does not run: this is the path that let Jeruji through in the first place.
+  it("refuses the same contradiction through an update", async () => {
+    const band = await new Band({ name: "Sex Pistols", status: "Active" }).save();
+
+    await expect(
+      Band.findByIdAndUpdate(band._id, { disbanded: "1978" }, { runValidators: true }),
+    ).rejects.toMatchObject({ errors: { disbanded: { message: CONTRADICTION } } });
+  });
+
+  it("refuses it even when the update only changes the status", async () => {
+    const band = await new Band({ name: "The Clash", status: "Split-up", disbanded: "1986" }).save();
+
+    await expect(
+      Band.findByIdAndUpdate(band._id, { status: "Active" }, { runValidators: true }),
+    ).rejects.toMatchObject({ errors: { disbanded: { message: CONTRADICTION } } });
+  });
+
+  it("lets a band come back by clearing the year in the same update", async () => {
+    const band = await new Band({ name: "Misfits", status: "Split-up", disbanded: "1983" }).save();
+
+    const back = await Band.findByIdAndUpdate(
+      band._id,
+      { status: "Active", disbanded: "" },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    expect(back?.status).toBe("Active");
+    expect(back?.disbanded).toBe("");
+  });
+});

@@ -95,6 +95,31 @@ describe("toBandFields — dates", () => {
     expect(band.disbanded).toBe("1992");
   });
 
+  // MusicBrainz keeps "ended" and "end" as two separate fields, and some artists
+  // carry an end date with "ended" never set. Reading that as Active would build a
+  // band that is active and disbanded at once, which the Band model now refuses.
+  it("treats an end date as an end, even when MusicBrainz forgot the ended flag", () => {
+    for (const ended of [false, null, undefined]) {
+      const band = toBandFields(artist({ "life-span": { begin: "1977", end: "1984", ended } }));
+
+      expect(band.status, String(ended)).toBe("Split-up");
+      expect(band.disbanded, String(ended)).toBe("1984");
+    }
+  });
+
+  it("never builds a band that is Active with a year it disbanded", () => {
+    for (const span of [
+      { begin: "1977", end: "1984", ended: true },
+      { begin: "1977", end: "1984", ended: false },
+      { begin: "1977", end: null, ended: false },
+      { begin: "1977" },
+    ]) {
+      const band = toBandFields(artist({ "life-span": span }));
+
+      if (band.status === "Active") expect(band.disbanded, JSON.stringify(span)).toBeFalsy();
+    }
+  });
+
   // A band with no dates at all is common on MusicBrainz. It must not block the
   // ingestion, and it must not claim to be active either.
   it("leaves the dates empty and the status unknown when MusicBrainz has none", () => {
