@@ -55,4 +55,11 @@ const reviewSchema = new mongoose.Schema<ReviewInterface>({
 // Reviews are usually read for one band, newest first: this index makes it fast.
 reviewSchema.index({ band: 1, createdAt: -1 });
 
+// One review per member and per band. Without this, the same account could post
+// twenty five-star reviews of its own band and move the average on its own: the
+// average is only worth reading if each member counts once. Mongo enforces it,
+// not the controller, so two requests arriving at the same instant cannot slip
+// through the gap between a check and an insert.
+reviewSchema.index({ band: 1, author: 1 }, { unique: true });
+
 export default mongoose.model<ReviewInterface>("Review", reviewSchema);

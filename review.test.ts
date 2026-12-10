@@ -141,11 +141,34 @@ describe("POST /reviews", () => {
   });
 
   it("creates the review for a logged-in member", async () => {
+    // Another band on purpose: joe already reviewed the first one, and a member
+    // gets one review per band.
+    const otherBand = await new Band({ name: "The Clash", formed: "1976" }).save();
+
     const response = await as(request(app()).post("/reviews"), authorToken)
-      .send(validReview(band._id.toString(), { content: "A record that still bites." }));
+      .send(validReview(otherBand._id.toString(), { content: "A record that still bites." }));
 
     expect(response.status).toBe(201);
     expect(response.body.content).toBe("A record that still bites.");
+    expect(await Review.countDocuments()).toBe(2);
+  });
+
+  // Nothing stopped this before: the same account could post twenty five-star
+  // reviews of one band and carry the average by itself.
+  it("refuses a second review of the same band by the same member", async () => {
+    const response = await as(request(app()).post("/reviews"), authorToken)
+      .send(validReview(band._id.toString(), { content: "Saying it twice, louder." }));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe("You have already reviewed this band. Edit your review instead.");
+    expect(await Review.countDocuments()).toBe(1);
+  });
+
+  it("still lets another member review that same band", async () => {
+    const response = await as(request(app()).post("/reviews"), strangerToken)
+      .send(validReview(band._id.toString(), { content: "I disagree with joe." }));
+
+    expect(response.status).toBe(201);
     expect(await Review.countDocuments()).toBe(2);
   });
 

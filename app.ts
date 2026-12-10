@@ -50,7 +50,18 @@ export function createApp() {
   // Central error handler: every controller error ends up here (Express 5).
   // Express recognises an error handler by its 4 parameters, so `next` must stay.
   app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+    // Mongo refused a duplicate on a unique index. Which index it was decides the
+    // answer: a second account on one email, or a second review of the same band.
     if ((error as { code?: number }).code === MONGO_DUPLICATE_KEY) {
+      const conflictingFields = (error as { keyPattern?: Record<string, unknown> }).keyPattern ?? {};
+
+      if ("author" in conflictingFields) {
+        // 409, not 400: the request is well formed, it simply says something twice.
+        return res.status(httpError.Conflict).json({
+          error: "You have already reviewed this band. Edit your review instead.",
+        });
+      }
+
       return res.status(httpError.BadRequest).json({ error: "This email is already in use." });
     }
 

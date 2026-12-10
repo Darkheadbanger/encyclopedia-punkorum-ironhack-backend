@@ -132,3 +132,42 @@ describe("Review schema — toJSON", () => {
     expect(json.updatedAt).toBeInstanceOf(Date);
   });
 });
+
+describe("Review schema — one review per member and per band", () => {
+  // syncIndexes builds the unique index for real: in a fresh in-memory database
+  // Mongoose has not necessarily finished creating it when the first test runs.
+  const withIndexes = async () => {
+    await Review.syncIndexes();
+  };
+
+  it("refuses a second review of the same band by the same member", async () => {
+    await withIndexes();
+    const author = anId();
+    const band = anId();
+
+    await new Review(validFields({ author, band })).save();
+
+    await expect(new Review(validFields({ author, band, rating: 1 })).save())
+      .rejects.toMatchObject({ code: 11000 });
+  });
+
+  it("lets the same member review two different bands", async () => {
+    await withIndexes();
+    const author = anId();
+
+    await new Review(validFields({ author, band: anId() })).save();
+    const second = await new Review(validFields({ author, band: anId() })).save();
+
+    expect(second._id).toBeDefined();
+  });
+
+  it("lets two members review the same band", async () => {
+    await withIndexes();
+    const band = anId();
+
+    await new Review(validFields({ author: anId(), band })).save();
+    const second = await new Review(validFields({ author: anId(), band })).save();
+
+    expect(second._id).toBeDefined();
+  });
+});
