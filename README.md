@@ -68,12 +68,21 @@ Three collections. Diagram: [dbdiagram.io](https://dbdiagram.io/d/Encyclopedia-P
 | **Band** | `name`, `country`, `status`, `formed`, `genre[]`, `albums[]`, `members[]`, `source`, `musicBrainzId`... | Albums and members are **embedded** sub-documents: they are never read without their band |
 | **Review** | `content`, `rating` (1 to 5), `author` → User, `band` → Band | Its own collection, with two references: a review is also read on its own (latest reviews) |
 
-Relations: a user writes many reviews, a band receives many reviews (one-to-many).
+Relations: a user writes many reviews, a band receives many reviews (one-to-many),
+but **one member writes at most one review per band** — a unique index on
+`{ band, author }` enforces it in Mongo, not in the controller, so two requests
+arriving at the same instant cannot slip through.
 Deleting a band also deletes its reviews.
 
 **Validation lives in the schemas** (`required`, `minlength`, `maxlength`, `match`, custom
 validators for the years and the rating). No route can save an invalid document, even
 one that forgot to check. All models return `id` instead of Mongo's `_id`.
+
+One rule crosses two fields: a band whose `status` is `Active` cannot also carry a
+`disbanded` year. A `pre("validate")` hook catches it on a creation and a
+`pre("findOneAndUpdate")` hook catches it on an edit, because `findByIdAndUpdate` does
+not run the document hooks. Either way the API answers `400` with the message, so the
+contradiction can never reach the database.
 
 ## API routes
 
@@ -112,7 +121,7 @@ API: MusicBrainz is only used by the seeding scripts listed below.
 |---|---|---|
 | `GET` | `/reviews` | All reviews, newest first. `?band=<id>` for one band's reviews |
 | `GET` | `/reviews/:id` | One review. `404` if unknown |
-| `POST` | `/reviews` 🔒 | Creates a review. The author is taken from the token, never from the body |
+| `POST` | `/reviews` 🔒 | Creates a review. The author is taken from the token, never from the body. **`409` if you have already reviewed that band** |
 | `PUT` | `/reviews/:id` 🔒 | Updates a review. **`403` if you are not its author** |
 | `DELETE` | `/reviews/:id` 🔒 | Deletes a review. **`403` if you are not its author**. `204` |
 
@@ -130,6 +139,7 @@ turns it into the right status:
 | Mongoose validation error | `400` with the first validation message |
 | Wrong type in the body, invalid JSON | `400` |
 | Email already used (unique index) | `400` |
+| Second review by the same member on the same band | `409` with a message pointing to Edit |
 | Unknown id, unknown route | `404` |
 | Body larger than 100 kB | `413` |
 | MusicBrainz unreachable | `502` |
@@ -144,6 +154,7 @@ turns it into the right status:
 | Token checked against the database on `/auth/verify` | A deleted account cannot stay logged in |
 | Author-or-admin check on band edit/delete (`403`) | Nobody can change a band they did not create |
 | Author check on review edit/delete (`403`) | Nobody can change someone else's review |
+| Unique index `{ band, author }` on Review (`409`) | One review per member and per band: nobody can carry a band's average alone |
 | Role read from the database on every write | A token lives 7 days, so a demotion takes effect at once |
 | `role` never read from the request body | Nobody can sign themselves up as an admin |
 | CORS limited to `FRONTEND_URL` | Other websites cannot call the API from a visitor's browser |
@@ -177,7 +188,7 @@ db.json           Source data for transferFakeDbToMongoDB.ts. The API never read
 npm run test:run
 ```
 
-283 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
+296 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
 (mongodb-memory-server), so they never touch the real database, and MusicBrainz is
 replaced by a fake client. They cover every route, the models' validation, the
 authentication middleware, the JWT configuration and the error handler.
