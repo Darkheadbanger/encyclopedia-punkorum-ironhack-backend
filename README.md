@@ -112,8 +112,11 @@ read from the database on every write and never taken from the token: a token li
 days, so a demotion would otherwise take a week to take effect.
 
 The server owns `id`, `source`, `musicBrainzId`, `createdBy` and the timestamps: they are
-removed from the request body if a client sends them. A band is never imported through the
-API: MusicBrainz is only used by the seeding scripts listed below.
+removed from the request body if a client sends them, along with any key whose name
+starts with `$`. Such a key is a Mongo operator rather than a field, so a body like
+`{ "$set": { "createdBy": "..." } }` would otherwise slip past the five names above and
+reach the update untouched. A band is never imported through the API: MusicBrainz is only
+used by the seeding scripts listed below.
 
 ### Reviews — `/reviews`
 
@@ -188,7 +191,7 @@ db.json           Source data for transferFakeDbToMongoDB.ts. The API never read
 npm run test:run
 ```
 
-296 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
+298 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
 (mongodb-memory-server), so they never touch the real database, and MusicBrainz is
 replaced by a fake client. They cover every route, the models' validation, the
 authentication middleware, the JWT configuration and the error handler.

@@ -261,6 +261,27 @@ describe("who may change a band", () => {
     expect(edited.body.createdBy).toBe(EDITOR_ID);
   });
 
+  // Hiding the same fields inside a Mongo operator used to get them through: the
+  // controller only looked at the top-level names, and findByIdAndUpdate was happy
+  // to run the operator. It also skipped the active/disbanded check, which reads
+  // the update's own keys and finds nothing to read inside "$set".
+  it("ignores a createdBy, a source and a contradiction hidden in a $set", async () => {
+    await Band.findByIdAndUpdate(seeded.id, { status: "Active" }); // so 1990 would contradict
+
+    const response = await asEditor(
+      request(app())
+        .put(`/bands/${seeded.id}`)
+        .send({ $set: { createdBy: STRANGER_ID, source: "musicbrainz", disbanded: "1990" } }),
+    );
+
+    expect(response.status).toBe(200);
+
+    const after = (await Band.findById(seeded.id))!;
+    expect(after.createdBy!.toString()).toBe(EDITOR_ID);
+    expect(after.source).toBe("manual");
+    expect(after.disbanded).toBeFalsy();
+  });
+
   it("refuses an edit by another member with 403", async () => {
     const response = await asStranger(request(app()).put(`/bands/${seeded.id}`).send({ name: "Stolen" }));
 

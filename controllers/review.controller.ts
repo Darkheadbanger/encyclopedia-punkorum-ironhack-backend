@@ -102,6 +102,7 @@ export const deleteReview = async (req: Request, res: Response) => {
     return;
   }
 
-  await review.deleteOne();
+  await review.deleteOne(); 
   res.status(httpSuccess.NoContent).end();
 };
+ 

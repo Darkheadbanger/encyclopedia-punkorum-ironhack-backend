@@ -114,6 +114,17 @@ describe("POST /auth/login", () => {
     expect(payload.exp).toBeTypeOf("number"); // the token expires
   });
 
+  // The schema trims the email on signup, so a pasted "  joey@ramones.com " used to
+  // match nothing and the member was told their password was wrong.
+  it("finds the account when the email was pasted with spaces around it", async () => {
+    const response = await request(app())
+      .post("/auth/login")
+      .send({ email: `  ${credentials.email.toUpperCase()} `, password: credentials.password });
+
+    expect(response.status).toBe(200);
+    expect(typeof response.body.authToken).toBe("string");
+  });
+
   it("answers 401 for a wrong password", async () => {
     const response = await request(app())
       .post("/auth/login")

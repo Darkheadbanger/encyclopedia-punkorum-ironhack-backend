@@ -27,7 +27,9 @@ export const login = async (req: Request, res: Response) => {
     return;
   }
 
-  const user = await User.findOne({ email: email.toLowerCase() });
+  // trim() as well as toLowerCase(): the schema trims on save, so an email pasted
+  // with a space around it would never match what is stored.
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
   if (!user || !(await bcrypt.compare(password, user.password))) {
     res.status(httpError.Unauthorized).json(REJECTED);
     return;

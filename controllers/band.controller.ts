@@ -22,10 +22,16 @@ export const getOneBand = async (req: Request, res: Response) => {
 
 // Mass assignment protection: the server owns the id, the source, the author and
 // the dates. A fake createdAt in 2099 would keep a band at the top of the list forever.
+//
+// The names above are not enough on their own. A key starting with "$" is a Mongo
+// operator, not a field: { "$set": { "createdBy": "..." } } matches none of them, so
+// it survives the line below and reaches findByIdAndUpdate as a real operator. That
+// hands the band to someone else and skips the pre("findOneAndUpdate") check, which
+// reads the update's own keys. Dropping every "$" key closes both at once.
 const fromClient = (body: unknown) => {
   const { id, _id, source, musicBrainzId, createdBy, createdAt, updatedAt, ...data } =
     (body ?? {}) as Record<string, unknown>;
-  return data;
+  return Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith("$")));
 };
 
 export const createBand = async (req: Request, res: Response) => {
