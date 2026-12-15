@@ -20,6 +20,7 @@ async function transferFakeDbToMongoDB() {
   const toInsert = bands.map(({ id, source, editable, ...band }) => band);
 
   const deleted = await Band.deleteMany({});
+  // Not a good way, think how to not delete the bands that already in the database
   console.log(`${deleted.deletedCount} band(s) deleted.`);
 
   const created = await Band.insertMany(toInsert);

@@ -15,7 +15,7 @@ let mongo: MongoMemoryServer;
 // mongod is given 10 seconds to boot by default, which is its own limit and not the
 // 120 seconds below. On a loaded laptop it sometimes needs more, and the whole file
 // then fails for a reason that has nothing to do with the code.
-const BOOT_TIME = 60_000;
+const BOOT_TIME = 60_000; // 60 seconds
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create({ instance: { launchTimeout: BOOT_TIME } });

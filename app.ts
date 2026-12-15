@@ -34,7 +34,7 @@ export function createApp({ uploadImage = uploadToCloudinary }: CreateAppOptions
   }
 
   app.use(cors({ origin: FRONTEND_URL })); // only our frontend may call the API
-  app.use(express.json({ limit: "100kb" }));
+  app.use(express.json({ limit: "100kb" })); // Security, avoid someone send too much data
 
   app.use(rateLimit({
     windowMs: 60 * 1000,

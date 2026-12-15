@@ -8,10 +8,16 @@
 // MusicBrainz allows about one request per second, and each band needs a second
 // call for its discography and line-up. A hundred bands therefore takes roughly
 // two minutes — a script, never a web request.
+//
+// The sleeve is not linked to, it is moved: the Cover Art Archive says where the
+// file is, those bytes go to Cloudinary, and the band stores the Cloudinary URL.
+// Every picture of the site then lives in one place, and no page depends on a
+// third-party archive staying up.
 
 import "dotenv/config";
 import { connectToDatabase, disconnectFromDatabase } from "./db/index.ts";
 import Band from "./models/Band.model.ts";
+import { uploadToCloudinary } from "./services/cloudinary.ts";
 import {
   comparableName,
   createMusicBrainzClient,
@@ -25,6 +31,30 @@ const POLITE_DELAY_MS = 1100; // their limit is one request per second
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const count = Number(process.argv[2]) || DEFAULT_COUNT;
+
+/** The sleeve, moved from the archive onto Cloudinary. Answers with the Cloudinary
+ *  URL, or null when there is nothing to move.
+ *
+ *  A failure here costs the band its picture, never the band itself: it is imported
+ *  with an empty `image`, and `npm run backfill-art` looks for one later. Losing a
+ *  discography and a line-up over one missing sleeve would be a poor trade. */
+const sleeveOnCloudinary = async (url: string | null, bandName: string) => {
+  if (!url) return null;
+
+  try {
+    const sleeve = await fetch(url, { redirect: "follow" });
+    if (!sleeve.ok) throw new Error(`the archive answered ${sleeve.status}`);
+
+    return await uploadToCloudinary({
+      buffer: Buffer.from(await sleeve.arrayBuffer()),
+      mimetype: sleeve.headers.get("content-type") ?? "image/jpeg",
+      originalname: `${bandName}.jpg`,
+    });
+  } catch (error) {
+    console.error(`    sleeve of ${bandName} not stored:`, error instanceof Error ? error.message : error);
+    return null;
+  }
+};
 
 async function importMusicBrainzBandsToMongoDB() {
   await connectToDatabase();
@@ -73,9 +103,10 @@ async function importMusicBrainzBandsToMongoDB() {
       }
 
       const fields = toBandFields(full);
-      // Once here rather than in every visitor's browser: the Cover Art Archive
-      // address redirects twice before the file arrives.
-      fields.image = await musicBrainz.resolveArtwork(fields.image);
+      // resolveArtwork walks the two redirects and says whether the archive really
+      // holds the file; the bytes are then read once and handed to Cloudinary.
+      const archived = await musicBrainz.resolveArtwork(fields.image);
+      fields.image = await sleeveOnCloudinary(archived, fields.name);
 
       const band = await Band.create(fields);
       known.add(comparableName(band.name));

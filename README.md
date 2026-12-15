@@ -38,8 +38,8 @@ Then start the front end (`npm run dev` in the other repository, port 5173).
 | `npm test` | Tests in watch mode |
 | `npm run typecheck` | TypeScript check, emits nothing |
 | `npm run transferFakeDbToMongoDB` | **Empties** the bands collection, then loads `db.json` into it |
-| `npm run importMusicBrainzBandsToMongoDB` | Adds bands from MusicBrainz (only the missing ones, never overwrites) |
-| `npm run backfill-art` | Finds artwork for bands that have none |
+| `npm run importMusicBrainzBandsToMongoDB` | Adds bands from MusicBrainz (only the missing ones, never overwrites), with each sleeve put on Cloudinary |
+| `npm run backfill-art` | Finds artwork for bands that have none, and puts it on Cloudinary |
 | `npm run migrate-images` | Moves the picture of one band, or of all of them, onto Cloudinary. Writes nothing without `--write` |
 
 Node runs the `.ts` files directly by stripping the types: there is no build step and no
@@ -144,10 +144,14 @@ used by the seeding scripts listed below.
 | `POST` | `/upload` 🔒 | Sends one picture to Cloudinary and returns `{ imageUrl }`. `201`, `400` if the file is not a JPG/PNG/WEBP or if no file was sent, **`413` over 2 MB** |
 
 The file travels as `multipart/form-data` in a field named `image`. The route answers a
-URL, not a picture: the band keeps a `string` in its `image` field, exactly like the
-covers that come from the Cover Art Archive, so nothing changes for the bands already
-stored. `isAuthenticated` runs **before** multer, so a stranger's file is refused before
-a single byte of it is read.
+URL, not a picture: the band keeps a `string` in its `image` field. Every band now points
+at Cloudinary, but the field never stopped being a plain string, so an older value — a
+local path such as `/images/wire.jpg`, or a Cover Art Archive address — still displays
+exactly the same way. `isAuthenticated` runs **before** multer, so a stranger's file is
+refused before a single byte of it is read.
+
+One limit worth knowing: nothing ever deletes a picture from Cloudinary. Removing a band,
+or giving it a new photo, leaves the previous file on the account.
 
 `401` means "who are you?" (no valid token). `403` means "I know who you are, but this is
 not yours".
@@ -207,17 +211,22 @@ middleware/       isAuthenticated: checks the JWT
 services/         MusicBrainz client and Cloudinary upload: the only two files that talk to the outside
 types/            Shared TypeScript types
 transferFakeDbToMongoDB.ts, importMusicBrainzBandsToMongoDB.ts, backfill-art.ts Scripts to fill the database
+migrateImagesToCloudinary.ts Moves existing pictures onto Cloudinary, one band or all of them
 db.json           Source data for transferFakeDbToMongoDB.ts. The API never reads it
 ```
 
 `app.ts` and `server.ts` are split so the tests can import the app without opening a port.
 
-**Moving the old pictures to Cloudinary is optional.** `image` is a string and stays one,
-so a band pointing at `/images/wire.jpg`, a band pointing at the Cover Art Archive and a
-band pointing at Cloudinary all display the same way. `npm run migrate-images` exists only
-to end up with every picture in one place. It asks to be told twice — a band by name and
-`--write` — skips a band already on Cloudinary, never deletes the file in `public/images`,
-and prints the old value of every band it changes so one line puts it back:
+**The pictures have been moved to Cloudinary.** The migration was run on the production
+database and every band was moved, so `image` holds a Cloudinary URL everywhere today.
+
+It was never required. `image` is a string and stays one, so a band pointing at
+`/images/wire.jpg`, a band pointing at the Cover Art Archive and a band pointing at
+Cloudinary all display the same way; the goal was only to end up with every picture in one
+place. `npm run migrate-images` asks to be told twice — a band by name and `--write` —
+skips a band already on Cloudinary, never deletes the file in the front end's
+`public/images`, and prints the old value of every band it changes so one line puts it
+back. Those files are deliberately kept: they are what a rollback reads from.
 
 ```bash
 npm run migrate-images -- --band "Speed"           # says what it would do, writes nothing
@@ -242,6 +251,13 @@ by hand — no network, and no spy on the code under test.
 
 - API on **Render**. Environment variables are set in the Render dashboard. The free plan
   sleeps when unused: the first request can take up to a minute.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` must be set on
+  Render too, otherwise `POST /upload` answers `500`. They are read when an upload happens,
+  not at startup, so a deployment without them still serves the whole encyclopedia.
+- **Deploy the API before the front end.** The front end's file field posts to `/upload`:
+  if it ships first, that call returns `404` and adding a band with a photo fails. Once the
+  API is deployed, `POST /upload` with no token answers `401` instead of `404` — that is the
+  check that it is live.
 - Database on **MongoDB Atlas**.
 - `FRONTEND_URL` is set to the Netlify address, otherwise the browser blocks every request.
 - `app.set("trust proxy", 1)` so the rate limit sees each visitor's real IP behind

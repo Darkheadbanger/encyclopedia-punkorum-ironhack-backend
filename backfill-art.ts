@@ -1,17 +1,24 @@
 // Finds artwork for the bands that have none. Run it with: npm run backfill-art
 //
 // The hand-written bands from db.json carry no picture: MusicBrainz is asked for
-// each of them by name, and the Cover Art Archive URL of its first album is stored.
+// each of them by name, the sleeve of its first album is downloaded from the Cover
+// Art Archive, and those bytes are sent to Cloudinary. The database stores the
+// Cloudinary URL, never the Cover Art Archive one, so every picture of the site
+// lives in one place and no page depends on a third-party archive staying up.
 //
 // NON-DESTRUCTIVE, and narrower than the ingestion: it writes ONE field, `image`,
 // and only on a band where it is still empty. Nothing else about the band is read
 // from MusicBrainz, so a correction made on the site survives this script. A name
 // that does not match exactly is left alone — another band's sleeve is worse than
 // no sleeve.
+//
+// A band whose download or upload fails keeps an empty `image`, so running the
+// script again retries exactly that band and leaves the others alone.
 
 import "dotenv/config";
 import { connectToDatabase, disconnectFromDatabase } from "./db/index.ts";
 import Band from "./models/Band.model.ts";
+import { uploadToCloudinary } from "./services/cloudinary.ts";
 import {
   coverArtCandidates,
   createMusicBrainzClient,
@@ -30,9 +37,9 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  *  no art for, so the best candidate is not always available. Asking before
  *  storing the URL is what keeps a broken picture off the page.
  *
- *  The probe already follows the two redirects, so keeping response.url costs
- *  nothing and spares every visitor from following them again — 3.11 s against
- *  1.08 s, measured. See resolveArtwork() in services/musicbrainz.ts. */
+ *  The probe already follows the two redirects, so keeping response.url spares the
+ *  download below from walking them a second time. This URL is never stored: it only
+ *  says where to read the bytes before they are sent to Cloudinary. */
 const firstAvailable = async (urls: string[]) => {
   for (const url of urls) {
     try {
@@ -82,10 +89,20 @@ async function backfill() {
         continue;
       }
 
+      // The archive is only where the bytes come from; Cloudinary is where they stay.
+      const sleeve = await fetch(image, { redirect: "follow" });
+      if (!sleeve.ok) throw new Error(`the archive answered ${sleeve.status}`);
+
+      const imageUrl = await uploadToCloudinary({
+        buffer: Buffer.from(await sleeve.arrayBuffer()),
+        mimetype: sleeve.headers.get("content-type") ?? "image/jpeg",
+        originalname: `${band.name}.jpg`,
+      });
+
       // One field, by id: no validation of the rest, nothing else overwritten.
-      await Band.updateOne({ _id: band._id }, { $set: { image } });
+      await Band.updateOne({ _id: band._id }, { $set: { image: imageUrl } });
       found++;
-      console.log(`${position} ${band.name} — artwork found`);
+      console.log(`${position} ${band.name} — artwork on Cloudinary: ${imageUrl}`);
     } catch (error) {
       failed++;
       console.error(`${position} ${band.name} — failed:`, error instanceof Error ? error.message : error);

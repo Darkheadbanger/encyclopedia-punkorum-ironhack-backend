@@ -4,7 +4,7 @@
 // is imported, and importing it from a test would open the real database. These two
 // functions touch nothing, so they can be tested on their own.
 
-// The frontend lives in a sibling repository, as in download-art.ts.
+// The frontend lives in a sibling repository.
 const PUBLIC_IMAGES = process.env.FRONTEND_IMAGES_DIR
   || "../encylopedia-punkorum-ironhack/public/images";
 
