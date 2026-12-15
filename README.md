@@ -14,6 +14,7 @@ a collaborative encyclopedia of punk bands. Built with **Express 5**, **MongoDB*
 | Database | MongoDB Atlas, Mongoose 9 |
 | Authentication | JSON Web Token (jsonwebtoken), bcryptjs |
 | Security | cors, express-rate-limit |
+| Pictures | multer (kept in memory), Cloudinary |
 | Logging | morgan (one line per request, silent during the tests) |
 | Tests | Vitest, Supertest, mongodb-memory-server |
 | External data | MusicBrainz API, called only by the seeding scripts |
@@ -54,9 +55,16 @@ Copy `.env.example` to `.env`. The `.env` file is **never committed** (it is in 
 | `FRONTEND_URL` | The only website allowed to call the API (CORS). Default `http://localhost:5173` |
 | `PORT` | Server port. Default `3001`; Render provides it |
 | `MB_USER_AGENT` | How the app identifies itself to MusicBrainz |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary account that stores the uploaded pictures |
+| `CLOUDINARY_API_KEY` | Cloudinary key |
+| `CLOUDINARY_API_SECRET` | Cloudinary secret |
 
 The server **refuses to start** if `TOKEN_SECRET` is missing or MongoDB does not answer:
 better a server that fails loudly at startup than one that answers 500 to every request.
+
+The three Cloudinary variables are the exception: they are read only when a picture is
+uploaded. A deployment without them serves the whole encyclopedia as usual, and only
+`POST /upload` answers an error — losing the upload is not a reason to lose the site.
 
 ## Data model
 
@@ -128,6 +136,18 @@ used by the seeding scripts listed below.
 | `PUT` | `/reviews/:id` 🔒 | Updates a review. **`403` if you are not its author** |
 | `DELETE` | `/reviews/:id` 🔒 | Deletes a review. **`403` if you are not its author**. `204` |
 
+### Pictures — `/upload`
+
+| Method | Path | What it does |
+|---|---|---|
+| `POST` | `/upload` 🔒 | Sends one picture to Cloudinary and returns `{ imageUrl }`. `201`, `400` if the file is not a JPG/PNG/WEBP or if no file was sent, **`413` over 2 MB** |
+
+The file travels as `multipart/form-data` in a field named `image`. The route answers a
+URL, not a picture: the band keeps a `string` in its `image` field, exactly like the
+covers that come from the Cover Art Archive, so nothing changes for the bands already
+stored. `isAuthenticated` runs **before** multer, so a stranger's file is refused before
+a single byte of it is read.
+
 `401` means "who are you?" (no valid token). `403` means "I know who you are, but this is
 not yours".
 
@@ -145,6 +165,8 @@ turns it into the right status:
 | Second review by the same member on the same band | `409` with a message pointing to Edit |
 | Unknown id, unknown route | `404` |
 | Body larger than 100 kB | `413` |
+| Uploaded picture larger than 2 MB | `413` |
+| Uploaded file that is not a JPG, a PNG or a WEBP | `400` |
 | MusicBrainz unreachable | `502` |
 | Anything else | `500`, logged on the server, generic message to the client |
 
@@ -163,6 +185,10 @@ turns it into the right status:
 | CORS limited to `FRONTEND_URL` | Other websites cannot call the API from a visitor's browser |
 | Rate limit: 100 requests per minute per IP | A script cannot hammer the server |
 | Body limit: 100 kB | Huge payloads are refused |
+| Upload reserved to members, checked before multer reads the file | An anonymous visitor cannot fill the Cloudinary account |
+| Upload limited to 2 MB and to one single file | A big file cannot be used to exhaust the server's memory |
+| Upload limited to JPG, PNG and WEBP, read from the content type | An `.exe` renamed `.jpg` is still refused |
+| Pictures kept in memory, never written to the server's disk | Nothing executable is ever stored next to the code |
 | Secrets only in environment variables | Nothing secret is committed |
 | MusicBrainz only called by the seeding scripts | No visitor can trigger a call to a third party |
 
@@ -171,13 +197,13 @@ turns it into the right status:
 ```
 app.ts            Builds the Express app (middlewares, routes, error handler) without starting it
 server.ts         Connects to MongoDB, then starts the app and shuts down cleanly
-config/jwt.ts     Token algorithm, lifetime and secret
+config/           Token algorithm and secret (jwt.ts), Cloudinary account (cloudinary.ts)
 db/               MongoDB connection, strict type checking for Mongoose
 models/           User, Band, Review (Mongoose schemas)
 routes/           URL → controller, and which routes are protected
 controllers/      What each route does (auth, bands, reviews)
 middleware/       isAuthenticated: checks the JWT
-services/         MusicBrainz client (the only file that knows MusicBrainz), used by the scripts only
+services/         MusicBrainz client and Cloudinary upload: the only two files that talk to the outside
 types/            Shared TypeScript types
 transferFakeDbToMongoDB.ts, importMusicBrainzBandsToMongoDB.ts, backfill-art.ts Scripts to fill the database
 db.json           Source data for transferFakeDbToMongoDB.ts. The API never reads it
@@ -191,10 +217,13 @@ db.json           Source data for transferFakeDbToMongoDB.ts. The API never read
 npm run test:run
 ```
 
-298 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
+307 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
 (mongodb-memory-server), so they never touch the real database, and MusicBrainz is
 replaced by a fake client. They cover every route, the models' validation, the
-authentication middleware, the JWT configuration and the error handler.
+authentication middleware, the JWT configuration and the error handler. Cloudinary is
+replaced the same way: `createApp()` takes the upload function as an option, so the tests
+run the real route, the real token check and the real multer against a stand-in written
+by hand — no network, and no spy on the code under test.
 
 ## Deployment
 
