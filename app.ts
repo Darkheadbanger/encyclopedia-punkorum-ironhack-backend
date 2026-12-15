@@ -6,16 +6,21 @@ import cors from "cors";
 import morgan from "morgan";
 import mongoose from "mongoose";
 import rateLimit from "express-rate-limit";
+import multer from "multer";
 import bandRoutes from "./routes/band.routes.ts";
 import reviewRoutes from "./routes/review.routes.ts";
 import authRoutes from "./routes/auth.routes.ts";
-import type { BodyParserErrorType } from "./types/index.ts";
+import { createUploadRoutes, ImageFormatError, MAX_IMAGE_LABEL } from "./routes/upload.routes.ts";
+import { uploadToCloudinary } from "./services/cloudinary.ts";
+import type { BodyParserErrorType, CreateAppOptionsInterface } from "./types/index.ts";
 import { httpError } from "./types/httpError.ts";
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 const MONGO_DUPLICATE_KEY = 11000;
 
-export function createApp() {
+// The uploader is an option with a real default: the tests pass their own and
+// never reach Cloudinary, while server.ts goes on calling createApp().
+export function createApp({ uploadImage = uploadToCloudinary }: CreateAppOptionsInterface = {}) {
   const app = express();
 
   // Render puts one proxy in front of us: without this, every visitor has the
@@ -42,6 +47,9 @@ export function createApp() {
   app.use("/bands", bandRoutes);
   app.use("/reviews", reviewRoutes);
   app.use("/auth", authRoutes);
+  // express.json() above ignores this one: a file travels as multipart/form-data,
+  // so the 100 kb JSON limit does not apply and multer sets its own.
+  app.use("/upload", createUploadRoutes(uploadImage));
 
   app.use((req, res) => {
     res.status(httpError.NotFound).json({ error: "Unknown endpoint." });
@@ -77,6 +85,22 @@ export function createApp() {
         return res.status(httpError.NotFound).json({ error: "Band not found." });
       }
       return res.status(httpError.BadRequest).json({ error: `"${error.path}" has the wrong type.` });
+    }
+
+    // multer refused the file before it ever reached Cloudinary.
+    if (error instanceof multer.MulterError) {
+      if (error.code === "LIMIT_FILE_SIZE") {
+        return res.status(httpError.PayloadTooLarge).json({
+          error: `The image is larger than ${MAX_IMAGE_LABEL}.`,
+        });
+      }
+      return res.status(httpError.BadRequest).json({
+        error: 'Send one single file, in a field named "image".',
+      });
+    }
+
+    if (error instanceof ImageFormatError) {
+      return res.status(httpError.BadRequest).json({ error: error.message });
     }
 
     const { type } = error as { type?: BodyParserErrorType };

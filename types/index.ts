@@ -6,3 +6,4 @@ export type * from "./review.ts";
 export type * from "./api.ts";
 export type * from "./httpError.ts";
 export type * from "./httpSuccess.ts";
+export type * from "./upload.ts";
