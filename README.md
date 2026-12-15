@@ -40,6 +40,7 @@ Then start the front end (`npm run dev` in the other repository, port 5173).
 | `npm run transferFakeDbToMongoDB` | **Empties** the bands collection, then loads `db.json` into it |
 | `npm run importMusicBrainzBandsToMongoDB` | Adds bands from MusicBrainz (only the missing ones, never overwrites) |
 | `npm run backfill-art` | Finds artwork for bands that have none |
+| `npm run migrate-images` | Moves the picture of one band, or of all of them, onto Cloudinary. Writes nothing without `--write` |
 
 Node runs the `.ts` files directly by stripping the types: there is no build step and no
 `dist/` folder. That is why imports keep their `.ts` extension.
@@ -211,13 +212,25 @@ db.json           Source data for transferFakeDbToMongoDB.ts. The API never read
 
 `app.ts` and `server.ts` are split so the tests can import the app without opening a port.
 
+**Moving the old pictures to Cloudinary is optional.** `image` is a string and stays one,
+so a band pointing at `/images/wire.jpg`, a band pointing at the Cover Art Archive and a
+band pointing at Cloudinary all display the same way. `npm run migrate-images` exists only
+to end up with every picture in one place. It asks to be told twice — a band by name and
+`--write` — skips a band already on Cloudinary, never deletes the file in `public/images`,
+and prints the old value of every band it changes so one line puts it back:
+
+```bash
+npm run migrate-images -- --band "Speed"           # says what it would do, writes nothing
+npm run migrate-images -- --band "Speed" --write   # one band, for real
+```
+
 ## Tests
 
 ```bash
 npm run test:run
 ```
 
-307 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
+313 tests with Vitest and Supertest. They run against an **in-memory MongoDB**
 (mongodb-memory-server), so they never touch the real database, and MusicBrainz is
 replaced by a fake client. They cover every route, the models' validation, the
 authentication middleware, the JWT configuration and the error handler. Cloudinary is

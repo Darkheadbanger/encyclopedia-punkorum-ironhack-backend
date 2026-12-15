@@ -12,6 +12,7 @@
     "importMusicBrainzBandsToMongoDB": "node importMusicBrainzBandsToMongoDB.ts",
     "backfill-art": "node backfill-art.ts",
     "download-art": "node download-art.ts",
+    "migrate-images": "node migrateImagesToCloudinary.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
